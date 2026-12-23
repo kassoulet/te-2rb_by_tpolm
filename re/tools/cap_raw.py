@@ -1,6 +1,6 @@
 """cap_raw.py CKPT NFRAMES OUTDIR : resume a golden_ff checkpoint (read only) and dump, per present, the RAW 640x480 index buffer + the 256x3 DAC palette
 + [ticks, order, row] to OUTDIR/bNNNNN.npz (fb, pal, tk). The raw buffer is the exact oracle for web/js (before the palette); no stall breaker, K=7.
-Example: python3 cap_raw.py ../golden_ff/ckpt/ckpt_160.bin 51 /tmp/s160   (frames 1600..1650). Hooks (E.at) can be added for probes at 0x2936c / 0x41f0a."""
+Example: python3 cap_raw.py ../golden_ff/ckpt/ckpt_160.bin 51 ~/tmp/claude/s160   (frames 1600..1650). Hooks (E.at) can be added for probes at 0x2936c / 0x41f0a."""
 from unicorn.x86_const import *
 import sys,os; sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
 import emucore as E,struct,json,bisect,re,numpy as np

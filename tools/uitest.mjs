@@ -20,7 +20,7 @@ await ev('document.getElementById("pp").click()');await new Promise(r=>setTimeou
 
 // ---- golden screenshots through the player's own seek; canvas grey dumped to SHOTS dir, compared by tools/cmpshot.py
 await ev('document.getElementById("pp").click()');   // pause: draws now only come from seeks
-const SH=process.env.SHOTS||'/tmp/uishots';fs.mkdirSync(SH,{recursive:true});
+const SH=process.env.SHOTS||process.env.HOME + '/tmp/claude/uishots';fs.mkdirSync(SH,{recursive:true});
 const seekT=async t=>{const n0=await ev('window.__puts'),t0=performance.now();
   await ev(`(()=>{const s=document.getElementById("seek");s.value=${Math.round(t*10)};s.dispatchEvent(new Event("input"));})()`);
   for(let i=0;i<6000&&(await ev('window.__puts'))===n0;i++)await new Promise(r=>setTimeout(r,5));return performance.now()-t0;};
