@@ -2,7 +2,7 @@
 // (noise field, palette fade, the random digits under the TV) is APPROXIMATE (their generators 0x1dd08 / 0x1e078 / 0x1e63c are not ported).
 import {parse3ds, render} from './engine.js';
 const W = 640, H = 480, TICK = 70;
-const T0 = 847;                                   // demo clock (70 Hz) at the start of the TV scene, fitted on emulator probes (eye angles = (clk-T0)*{.0077,.00446,.01036}, verified for 3 consecutive frames)
+const T0 = 847;                                   // old test scene below only: clock origin of the TV at 7 ticks per picture
 const isNode = typeof window === 'undefined';
 const load = async (u) => isNode ? (await import('fs')).readFileSync(new URL(u, import.meta.url)) : await (await fetch(new URL(u, import.meta.url))).arrayBuffer();
 const ab = (b) => b instanceof ArrayBuffer ? b : b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
@@ -16,16 +16,16 @@ if (!isNode) {
   const d = g.getImageData(0, 0, W, H).data; alku = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) alku[i] = d[4 * i];
 }
 
-// camera = target + 100*sin(angle) (0x1f0f8), angle = (clk-T0)*rate; light sits on the target (scene+0xa4 == 0)
-export function layer(clk) {
-  const dt = clk - T0;
+// camera = target + 100*sin(angle) (0x1f0f8), angle = dt*rate; light sits on the target (scene+0xa4 == 0).
+// dt = clock of the PREVIOUS picture - clock at the scene's entry: the loop computes the angles (0x1f1b0) after it has placed the camera (0x1f15x).
+export function layer(dt) {
   const eye = [0.0385, 0.0223, 0.0518].map((r, i) => F(Math.sin(F(dt * r * 0.2)) * 100 + TG[i]));   // angle stored as float32, bit-exact vs emulator
   return render(model, {bw: 273, bh: 300, W, H, mode: 4, att: 0, fx: F(0.4), fy: F(0.4), eye, target: TG, light: TG});
 }
 
 let seed = 1; const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 export function frame(clk) {                      // -> Uint8Array(W*H) display grey
-  const out = new Uint8Array(W * H), L = layer(clk); seed = clk | 1;
+  const out = new Uint8Array(W * H), L = layer(clk - T0); seed = clk | 1;
   for (let y = 0; y < H; y++) {
     const dark = rnd() < 0.12;
     for (let x = 0; x < W; x++) {
@@ -58,10 +58,10 @@ export const BANK = 0.0017684404124003043;               // 0x422e8 scales cam+0
 // made a function of the clock: frames since the anchor = (clk - 9548)/70 s * ORIG_FPS. Anchor g(1364 @ clk 9548) = 2521.349365 before the mode 4 call (fitted on the 10 fps capture).
 export const ORIG_FPS = 35;
 export const palloG = (clk) => F(2521.349365234375 + 2 * 0.18 * ((clk - 9548) / 70) * ORIG_FPS);
-export function palloWire(clk, g = F(palloG(clk) + F(0.18))) {                    // -> Uint8Array(640*480): delta added to the screen buffer by the mode 2 call (rows >= 479 untouched)
+export function palloWire(screen, clk, g) {                    // adds the mode 2 call's lines into the screen buffer (rows >= 479 untouched)
   const f = [0.0031, 0.0021, 0.0011].map((c) => F(clk * c));                // 0x1fbe3.. : float32 angles
   const target = [F(Math.sin(f[1]) * 50), F(Math.cos(f[0]) * 50), F(Math.sin(f[2]) * 50)];
   const eye = f.map((a) => F(Math.sin(a) * 200));
   const bank = F(F(F(Math.sin(F(f[2] * 4)) * 400) * BANK) * BANK);
-  return render(palloModel, {pulse: true, g: F(g), bw: 639, bh: 479, pitch: 640, W, H, mode: 2, att: 32, fx: F(0.6), fy: F(0.6), eye, target, bank, light: target});
+  render(palloModel, {screen, pulse: true, g: F(g), bw: 639, bh: 479, pitch: 640, W, H, mode: 2, att: 32, fx: F(0.6), fy: F(0.6), eye, target, bank, light: target});
 }

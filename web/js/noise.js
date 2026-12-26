@@ -9,7 +9,6 @@ export const W = 640, H = 480, WH = W * H, N = 4 * WH;
 const M = 0x41c64e6d;
 const step = (s) => (Math.imul(s, M) + 12345) >>> 0;
 export const SEED_PRE0 = 0x6e229d77;          // rand state right before frame 0's grain call (base state after both generators, +4546 calls of the other start-up code)
-export const LAST_NOISE_FRAME = 548;          // frame 548 is the last one that calls rand() (emulator seeds: constant from there on)
 
 // jump-ahead of the LCG by n steps (BigInt, called once per frame)
 const MOD = 1n << 32n;
@@ -41,7 +40,7 @@ export function buffers() {
   return { A: bufA, B: bufB };
 }
 
-// rand() state used by frame k's grain call
+// rand() state used by grain call number k
 export const seedFor = (k) => jump(SEED_PRE0, k + 1);
 // acc <- grain for rand value r (0x1dd08 with edx=1: buffer B)
 export function grain(acc, r, useA = false) {            // useA: 0x1dd08 with edx=0 (S8) reads buffer A
@@ -51,6 +50,5 @@ export function grain(acc, r, useA = false) {            // useA: 0x1dd08 with e
   else { const a = N - off; acc.set(B.subarray(off, N), 0); acc.set(B.subarray(0, WH - a), a); }
   return acc;
 }
-export const grainForFrame = (acc, k) => grain(acc, ((jump(SEED_PRE0, k + 1) >>> 16) & 0x7fff));
-// S8 (0x200d8) calls the same rand() once per iteration, continuing after frame 548's call (S3..S7 never call it): frame k >= START[8] uses call number 549 + k - START[8]
-export const grainA = (acc, k, start) => grain(acc, ((jump(SEED_PRE0, 549 + k - start + 1) >>> 16) & 0x7fff), true);
+// the grain of rand() call number `call` (0 = the demo's first picture). S8 (0x200d8) continues the same sequence, S3..S7 never call it.
+export const grainForCall = (acc, call, useA = false) => grain(acc, (seedFor(call) >>> 16) & 0x7fff, useA);

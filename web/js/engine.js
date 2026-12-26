@@ -68,14 +68,16 @@ export function lookAt(eye, tgt, bank = 0) {
 
 // ---------------------------------------------------------------- render
 // p = {pulse (scene+0xa0), g (global 0x122644, updated in place), bw,bh (bitmap rect), W,H (screen size args), mode, att, fx,fy (the two float args, 0.4), eye,target,bank, light (pos or null)}
-// returns Uint8Array(bw*bh): the layer that the original adds to the screen rect (mode 4/8: resolved; mode 2: edge buffer itself)
+// p.screen (the 640x480 buffer): the layer is added into it (mod 256), a window at the top left (bw x bh, pitch 640), as the original does.
+// Without it, returns Uint8Array(bw*bh), the resolved layer (modes 4) or the line buffer (mode 2).
 export function render(model, p) {
   // optional p.pitch/ox/oy: the original bitmap is a window (bw x bh at ox,oy) of a pitch-wide buffer; only wire() addresses it that way
   // (its clip leaves x = -1 / W pixels that land in the neighbouring row of the real buffer). Default = tight buffer (pitch = bw).
   const { bw, bh } = p, mode = p.mode, pitch = p.pitch || bw, ox = p.ox || 0, oy = p.oy || 0;
-  const ctx = { bw, bh, pitch, ox, oy, eb: new Uint8Array(Math.max(bw * bh, pitch * (oy + bh))), mode };
+  const filled = mode === 4 || mode === 8, screen = p.screen;
+  const ctx = { bw, bh, pitch, ox, oy, eb: filled ? edges(bw * bh) : screen || new Uint8Array(Math.max(bw * bh, pitch * (oy + bh))), mode };
   // mode 8: the outline lines (0x5d840 from 0x592d0) go straight into the 640-pitch screen bitmap, only the fill goes through the edge buffer + resolve
-  if (mode === 8) ctx.wc = { bw, bh, pitch: p.wpitch || 640, ox: 0, oy: 0, eb: new Uint8Array((p.wpitch || 640) * (bh + 1)) };
+  if (mode === 8) ctx.wc = { bw, bh, pitch: 640, ox: 0, oy: 0, eb: screen };
   // focal (0x2936c): w*0.003125 * (arg*255) -> float32 ; both axes use +0x60 in the rasteriser
   ctx.foc = F(p.W * 0.003125 * (F(p.fx) * 255));
   const focY = F(p.H * (1 / 240) * (F(p.fy) * 255));
@@ -102,14 +104,13 @@ export function render(model, p) {
       clip(ctx, [cv[a], cv[a + 1], cv[a + 2], s], [cv[b], cv[b + 1], cv[b + 2], s], [cv[c], cv[c + 1], cv[c + 2], s], 0);
     }
   }
-  if (mode === 4 || mode === 8) {                                                                    // resolve 0x29784
-    const n = bw * bh, out = new Uint8Array(n); let acc = 0;
-    for (let i = 0; i < n; i++) { acc += ctx.eb[i]; out[i] = acc & 255; }
-    if (ctx.wc) out.wire = ctx.wc.eb;                                                                // mode 8: second layer (640-pitch) to add as well
-    return out;
-  }
-  return ctx.eb;
+  if (!filled) return ctx.eb;
+  const eb = ctx.eb, out = screen || new Uint8Array(bw * bh), skip = screen ? 640 - bw : 0; let acc = 0;   // resolve 0x29784
+  for (let y = 0, i = 0, o = 0; y < bh; y++, o += skip) for (let x = 0; x < bw; x++, i++, o++) { acc = (acc + eb[i]) & 255; out[o] += acc; }
+  return out;
 }
+let edgeBuf = new Uint8Array(0);                                                                     // edge buffer of the filled modes, reused
+const edges = (n) => { if (edgeBuf.length !== n) edgeBuf = new Uint8Array(n); else edgeBuf.fill(0); return edgeBuf; };
 
 // 0x41e30 + acos 0x59284 (pi/2 - atan(c/sqrt(1-c^2))); light = null -> light at the origin. NB the 16/pi constant at 0x10326d is 0.3183099524062959 (not 1/pi): 1625 shade of one face sat on an integer boundary
 function shade(o, i, p) {

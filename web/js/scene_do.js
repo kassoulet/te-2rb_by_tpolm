@@ -2,7 +2,7 @@
 // 0x24334 draw). Port of the original float32 code, see re/NOTES.md "S2". drawDo(acc, clk) adds the object into the pre-palette 640x480 byte buffer (the sprites
 // are NOT additive: dst+tex, or 0x40 when that exceeds 0x40).
 import {lookAt} from './engine.js';
-const F = Math.fround, W = 640, H = 480, CLK0 = 7 * 423;                       // scene fn entry clock (first loop iteration = frame 423)
+const F = Math.fround, W = 640, H = 480;
 const T = (v) => (v > -2147483649 && v < 2147483648 ? Math.trunc(v) : -2147483648);   // 0x2874a + fistp
 
 // 32x32 blob 0x22b8c: (sin(x*pi/32) sin(y*pi/32))^4 * 32 (float32 stores)
@@ -19,8 +19,8 @@ for (const ax of [1, 0, 2]) for (const [u, v] of UV) {
 }
 
 // camera (0x1f380 loop body) + matrix 0x24538 (= engine.js lookAt, columns 0/1 swapped and rows remapped (x,-z,y)); returns {a, cam, m}
-export function setup(clk) {
-  const t = F(F(clk) - F(CLK0));
+export function setup(clk, clk0) {                                             // clk0 = clock when the scene function was entered
+  const t = F(F(clk) - F(clk0));
   const a = F(Math.sin(t * 0.0061) * 0.04);
   const s1 = F(Math.sin(t * 0.0081312)), c2 = F(Math.cos(t * 0.006227)), s3 = F(Math.sin(t * 0.0073823));
   let len = F(Math.sqrt(s1 * s1 + c2 * c2 + s3 * s3)); if (len === 0) len = 1;
@@ -32,8 +32,8 @@ export function setup(clk) {
 }
 
 // 0x24a00 (bend about x: y,z rotate by x*a) + 0x23c30 (cubic Bezier at t=i/32, then camera transform) -> per line 32 records [x,y,z]
-export function records(clk) {
-  const {a, m} = setup(clk), out = [];
+export function records(clk, clk0) {
+  const {a, m} = setup(clk, clk0), out = [];
   for (const L of LINES) {
     const P = L.map(([x, y, z]) => {
       if (a !== 0) { const g = F(x * a), c = Math.cos(g), s = Math.sin(g); const ny = F(c * y - s * z), nz = F(s * y + c * z); y = ny; z = nz; }
@@ -103,8 +103,8 @@ function line(eb, x1, y1, x2, y2, col) {
   }
 }
 
-export function drawDo(acc, clk) {
-  const R = records(clk);
+export function drawDo(acc, clk, clk0) {
+  const R = records(clk, clk0);
   for (const rec of R) for (const [x, y, z] of rec) blob(acc, x, y, z);                 // 0x24334 pass 1: blobs for every record of every line
   for (const rec of R) for (let j = 0; j < 31; j++) {                                    // pass 2: 31 segments per line, colour 0x20
     const A = rec[j], B = rec[j + 1], ia = F(192 / A[2]), ib = F(192 / B[2]);

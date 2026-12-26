@@ -4,7 +4,7 @@
 // (the loader 0x4132c throws the TCB values away). Object nodes (0xB002) are not parsed by the demo: meshes are drawn exactly as stored (3DS (x,y,z) -> (-x,z,y)).
 // The light is always the first light of the scene put ON THE CAMERA TARGET (scene+0xa4 == 0). Per frame the scene fn gives the track time (float32):
 //   cur = start + arg (wrapped into [start,end) by repeated subtraction, float32),  arg = clk*0.3 (S3, absolute clock) | (clk-clk0)*0.11 (S4) | (clk-clk0)*0.32 (S5)
-// where clk0 = clock when the scene fn was entered (= the clock of the first frame of the scene, see CLK0). Output: 639x479 layer added (mod 256) into the screen (pitch 640).
+// where clk0 = clock when the scene fn was entered (= the clock of the first picture of the scene, Run.clk0). Output: 639x479 layer added (mod 256) into the screen (pitch 640).
 import {parse3ds, render} from './engine.js';
 const F = Math.fround, W = 640, H = 480;
 const isNode = typeof window === 'undefined';
@@ -87,23 +87,21 @@ export class Scene {
     const t1 = N - 1 > t ? F(1 + t) : N - 1, it = Math.trunc(t), i1 = Math.trunc(t1), fr = F(t - it), d = tb.dim;
     return Array.from({length: d}, (_, c) => lerp(tb.d[d * it + c], tb.d[d * i1 + c], fr));
   }
-  layer(arg, over = {}) {                              // over: render() parameter overrides (S7 uses mode 2, other fx/att)
+  draw(screen, arg, over = {}) {                       // adds the layer into the screen buffer. over: render() parameter overrides (S7 uses mode 2, other fx/att)
     const cur = this.cur(arg), eye = this.pos ? this.sample(this.pos, cur) : this.p0, target = this.tgt ? this.sample(this.tgt, cur) : this.t0;
     let bank;
     if (this.roll) bank = F(this.sample(this.roll, cur, true)[0] * 0.0027777777777777775); else bank = this.bank = F(this.bank * 0.0017684404124003043);
-    const o = {bw: 639, bh: 479, W, H, mode: 4, att: this.att, fx: F(0.4), fy: F(0.4), eye, target, bank, light: target, ...over};
+    const o = {screen, pitch: W, bw: 639, bh: 479, W, H, mode: 4, att: this.att, fx: F(0.4), fy: F(0.4), eye, target, bank, light: target, ...over};
     if (o.light === 'eye') o.light = eye;                // scene+0xa4 = 1: light on the camera eye (0x42a82; taken BEFORE the scaling below)
     if (o.a8) o.eye = eye.map((c) => F(c * (1 + o.a8)));  // scene+0xa8 (0x42aea): eye *= (1 + a8), a8 float32; the target is not scaled
-    return render(this.model, o);
+    render(this.model, o);
   }
 }
 export const mk = async (name, att, cam) => { const b = ab(await load(`../data/3ds/${name}.3DS`)); return new Scene(parse3ds(b), parseKF(b, cam), att); };
 const S3 = await mk('IHAVITU', 128), S4 = await mk('LAS', 32), S5 = await mk('TPOLM3', 64);
-// clock of the first frame of S4 / S5 (scene fn entry); S3 uses the absolute clock
-export const CLK0 = {s4: 7 * 820, s5: 7 * 1080};
+// clk0 = clock at the scene function's entry (S4, S5); S3 uses the absolute clock
 
-const add = (acc, L) => { for (let y = 0; y < 479; y++) for (let x = 0; x < 639; x++) acc[y * W + x] = (acc[y * W + x] + L[y * 639 + x]) & 255; };
-export const s3 = (acc, clk) => add(acc, S3.layer(F(clk * 0.3)));
-export const s4 = (acc, clk) => add(acc, S4.layer(F((clk - CLK0.s4) * 0.11)));
-export const s5 = (acc, clk) => add(acc, S5.layer(F((clk - CLK0.s5) * 0.32)));
+export const s3 = (acc, clk) => S3.draw(acc, F(clk * 0.3));
+export const s4 = (acc, clk, clk0) => S4.draw(acc, F((clk - clk0) * 0.11));
+export const s5 = (acc, clk, clk0) => S5.draw(acc, F((clk - clk0) * 0.32));
 export const _scenes = {S3, S4, S5};

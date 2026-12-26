@@ -1,6 +1,7 @@
 # TE-2RB (TPOLM, The Gathering 1998 party version) - JavaScript port + reverse engineering
 
-**STATUS: visual part complete.** All 3005 frames of the picture (frames 0..3004, scenes S0..S12, music 0:00 .. 5:00) are ported and bit-exact against the original run in an emulator (3005/3005, 0 differing pixels), except S6 PALLO frames 1365..1668 whose vertex-pulse speed is deliberately re-timed to an assumed real-time fps (see "What is not exact").
+**STATUS: visual part complete, drawn at the original's clock rate.** The player draws one picture per tick of the demo's 70 Hz clock (a 60 Hz screen shows 60 of the 70), the only rate since 2026-12-26; before, it drew the 10 pictures/s of the reference recordings. See "Picture rate".
+At 10 pictures/s the port equals the original in the emulator on all 3005 pictures (scenes S0..S12, music 0:00 .. 5:00, 0 differing pixels), and at 1 tick per picture on every recorded window (170/170 pictures; S6, S7, S8, S9, S10, S11, S12 not recorded yet). In the player, three effects that the original advances once per picture are held at their old speed (trails, S2's flash, S6's pulse).
 Frames 3005..3071 (the music tail up to 307.2 s) have no picture in the original; the player keeps showing the last frame (fade arg 62, near black).
 
 ## Run
@@ -9,22 +10,57 @@ cd web && python3 -m http.server 8000      # http://localhost:8000/  (click / Sp
 ```
 Player: the 640x480 8-bit picture is shown in a **4:3** box (the original mode is VESA 640x480x8, the display box is 4:3; keep that aspect), music `TE-2RX.XM` through libopenmpt (chiptune3, `web/vendor`),
 play/pause, a **seek bar that works anywhere**, -10 s / +10 s, fullscreen. Keys: Space, Left/Right (5 s, Shift 10 s), Home/End, F.
-Seeking works because the picture is a function of the music position (see `WRITEUP-effects.md`, "Why seeking works"). The picture is rendered on the 10 fps grid of the reference capture (frame k = music time k/10 s = demo clock 7k ticks of 70 Hz): `k = round(t*10)`, clamped to frame 3004.
+Seeking works because the picture is a function of the music position (see `WRITEUP-effects.md`, "Why seeking works"): at music time t the player shows picture n = floor(70 t), the clock tick, up to picture 21033 (300.5 s), which is then held.
 
 **Display.** The 640x480 render is shown with a sharp-bilinear upscale (`present()` in `web/js/player.js`): integer nearest-neighbour scale first, then bilinear to the window size at device resolution, so pixels stay crisp without uneven widths or blur. The golden comparisons still read the exact 640x480 source canvas. An optional **CRT** checkbox (key `C`, remembered, default off) adds a loose CSS overlay on the display canvas: one soft dark scanline band per source row plus a faint vignette (no curvature, no shader). To avoid moire the band period is an integer number k of device pixels per source row: with CRT on the canvas is sized to k*480 device px high (k = floor(available height / 480), 4:3, centred); if k < 2 the window is too small, the checkbox is greyed and the normal picture is shown. Display only.
 
+## Picture rate
+
+**What the original does** (read from `re/code.dis`). Each scene is a free loop: compute, copy 640x480 bytes to the screen, set the palette, poll the music position, test the scene's exit gate. No loop waits for the retrace or for a clock tick (the only reads of port 0x3da that wait for bit 3 are in the MIDAS timer code, 0x2b753..0x2bf12). So the picture rate is whatever the PC manages. Everything that is placed by time uses the clock `[0x10efa0]`, so more than one picture per tick shows no new position: one picture per clock tick is the ceiling of the motion.
+* The clock is a MIDAS timer callback set to 70.000 Hz (0x1d1cb) **with MIDAS's "sync to display" flag on** (`push 1` at 0x1d1d0). As read from the timer code (0x2be5c, interrupt 0x2b6f5), with that flag MIDAS shortens the period by 3.5 % and then waits in the interrupt for the retrace, so there is one tick per retrace, unless `[0x1060c4]` is set (under Windows, or when the measured refresh is outside 35..250 Hz): then it is a plain 70 Hz timer. In 640x480 the standard refresh is 60 Hz, so in plain DOS the clock would run at 60 ticks/s and all clock-driven motion at 6/7 of the speed shown here. This was read, not observed on a real machine or in DOSBox. The port keeps 70 ticks/s, the rate the program asks for and the speed the player always had.
+* What a 1998 PC reached is unknown. Measured in the emulator, one picture costs these many instructions: S0 2.4, S1 5.1, S2 7.1, S3 6.0, S4 9.3, S5 7.6 million (the last picture of each window below). 70 pictures/s would need up to 654 million instructions/s, so real machines probably drew fewer pictures.
+
+**What the player does**: one picture per tick of the 70 Hz clock in every scene.
+
+| Scene | By clock or music row | Once per picture in the original | In the player |
+|---|---|---|---|
+| S0 | slides, fade steps, palette pulse | grain | as the original |
+| S1 | TV camera (it uses the clock of the picture before), digits (every 4th tick), pulse | grain | as the original |
+| S2 | lattice, camera | grain; flash decay (square root of the brightness per picture) | grain as the original; **flash held** |
+| S3, S5, S7 | cameras, slides, fades, S7's flicker | nothing | as the original |
+| S4, S9, S10, S11, S12 | cameras, S10's pull-back, fades | trail (buffer halved per picture) | **trail held** |
+| S6 | camera, fade | trail; pulse of the sphere (0.36 per picture) | **trail held, pulse held** |
+| S8 | camera, fades | grain | as the original |
+
+Choices, and what the original would do at 70 pictures/s:
+* **Trails**: halved per picture they would be 7 times shorter than in the old player (half gone after 1/70 s instead of 1/10 s) and practically vanish. The echoes stay on a 7-tick grid counted from the scene's start: one echo per 0.1 s, halved every 0.1 s, blended linearly in between, and the 3D object is drawn on top at its own tick. On the grid the picture is the original's rule at 7 ticks per picture, byte for byte (1314/1314, `tools/seektest.mjs`).
+* **Flash of S2**: square root of the brightness per 7 ticks instead of per picture, so a flash still dies in about 0.6 s; the original at 70 pictures/s would need under 0.1 s.
+* **Pulse of S6**: kept at 35 pictures/s worth of steps, as before (`ORIG_FPS` in `scenes_3d.js`, a guess); at 70 pictures/s the original would pulse twice as fast.
+* **Grain** (S0, S1, S2, S8) follows the original: a new random window for every picture, so it flickers at the screen's rate instead of 10 times per second. S1's digits now show every value of the clock (17.5 per second, 10 before).
+
+**Checks**
+* `re/tools/cap_step.py` records short windows of the original at 1 tick per picture (7 ticks up to the window), `tools/ratecheck.py` compares buffer and DAC with the port in the same schedule and with the original's per-picture rules (nothing held): 170/170 pictures equal. Windows (clock ticks; each spans the change to the scene named, so the exit gates and entry clocks are checked too): S0 0..19, S1 826..855, S2 2947..2976, S3 3829..3858, S4 5726..5755, S5 7546..7575. Not recorded: S6, S7, S8, S9, S10, S11, S12.
+* `node tools/seektest.mjs`: 21034 pictures played in order, 200 random jumps give the same pictures (200/200).
+* `node tools/perf.mjs`: mean 0.8 (S0) to 4.5 (S10), worst single picture 12.3 ms per picture in node by scene.
+* `node tools/fftest.mjs` (snap Firefox, headless, muted, 60 Hz): 56.5 to 59.6 different pictures/s in 15 places over all scenes with the machine's load average at 9 to 11 (other jobs running), equal to the screen's refreshes within 0.4/s; 21 paused seeks (7 to 301 ms, back and forth) = the node pictures byte for byte; pause holds. The longest possible seek, from a fresh page to the end, replays S9..S12: 1.5 s in node.
+
+What is not checked: the held effects have no counterpart to compare with (they are choices); whole scenes at 1 tick per picture (only the windows above); a real PC or DOSBox; screens other than 60 Hz; Chrome.
+
 ## Tests
 ```
-python3 tools/cmp2d.py FIRST LAST [GOLDEN_DIR]   # port frames (node tools/dump2d.mjs) vs emulator PNGs: whole-frame pixel diff per frame + per-scene summary
-python3 tools/cmp2d.py 0 1199                    # re/golden     (default dir)
-python3 tools/cmp2d.py 1200 1699 re/golden_b
-python3 tools/cmp2d.py 1700 2149 re/golden_c
-python3 tools/cmp2d.py 2150 2499 re/golden_d
-python3 tools/cmp2d.py 2500 2799 re/golden_e
-python3 tools/cmp2d.py 2800 3004 re/golden_f
-node tools/uitest.mjs                            # play/pause/seek smoke test (headless google-chrome via CDP; serves web/ itself)
+WRAP=1 python3 tools/cmp2d.py FIRST LAST [GOLDEN_DIR]   # port at 7 ticks per picture, nothing held (node tools/dump2d.mjs) vs emulator PNGs: whole-frame pixel diff per frame + per-scene summary
+WRAP=1 python3 tools/cmp2d.py 0 1199                    # re/golden     (default dir)
+WRAP=1 python3 tools/cmp2d.py 1200 1699 re/golden_b
+WRAP=1 python3 tools/cmp2d.py 1700 2149 re/golden_c
+WRAP=1 python3 tools/cmp2d.py 2150 2499 re/golden_d
+WRAP=1 python3 tools/cmp2d.py 2500 2799 re/golden_e
+WRAP=1 python3 tools/cmp2d.py 2800 3004 re/golden_f
+python3 tools/ratecheck.py REC.npz...            # port vs recordings at 1 tick per picture (re/tools/cap_step.py)
+node tools/seektest.mjs                          # the player's run in node: play everything, random jumps, trails on the 7-tick grid
+node tools/perf.mjs                              # ms per picture in node
+node tools/fftest.mjs [URL]                      # the player in headless muted Firefox: pictures/s in every scene, paused seeks = node pictures, pause
 ```
-`cmp2d.py` needs numpy + Pillow + node. Golden PNGs are read-only reference data; do not regenerate them casually (the capture takes hours, see below).
+`cmp2d.py` needs numpy + Pillow + node. `WRAP=1` = the emulator's 6-bit DAC wrap (without it 14 flash pictures of S10 differ by design, see "Palette saturation"). Golden PNGs are read-only reference data; do not regenerate them casually (the capture takes hours, see below).
 `tools/cmp.py` / `dump3d.mjs` are the first, TV-scene-only comparison (superseded by `cmp2d.py`).
 
 ## What is here
@@ -33,7 +69,7 @@ node tools/uitest.mjs                            # play/pause/seek smoke test (h
   `boot.py` (boots the original, `state.bin`), `golden.py` (virtual 70 Hz clock, K=7 ticks per present, music row/order fed at 0x280c0 from `xm_times.json`, checkpoints), `re/tools/cap_raw.py` (raw index buffers + DAC from a checkpoint, the oracle *before* the palette),
   `probe.py`/`dbg*.py` scratch probes, `code.bin`/`code.dis`/`data.bin` (unpacked image, linear disassembly), `NOTES.md` (long-form log), `notes_3d.md` (static analysis of the renderer), `notes_asm_candidates.md`.
   `re/golden` (0..1199), `golden_b` (1200..1699), `golden_c` (1700..2149), `golden_d` (2150..2499), `golden_e` (2500..2799), `golden_f` (2800..3004) = frames of the original, `golden_ff` = fast-forward checkpoints; `re/tools/start_workers.sh`, `merge_golden.sh`.
-* `tools/` `tga2png.py` (TGA -> PNG), `parse3ds.py`, `export3ds.py` (assets to `web/data`), `cmp2d.py`, `dump2d.mjs`, `cmp.py`, `dump3d.mjs`, `uitest.mjs`.
+* `tools/` `tga2png.py` (TGA -> PNG), `parse3ds.py`, `export3ds.py` (assets to `web/data`), `cmp2d.py`, `dump2d.mjs`, `cmp.py`, `dump3d.mjs`, `dumprun.mjs`, `ratecheck.py`, `seektest.mjs`, `perf.mjs`, `fftest.mjs`. The old Chrome test `uitest.mjs` compared the canvas with the 10 pictures/s recordings and was removed.
 * `web/` the player (ES modules, no build): `js/scenes_2d.js` (compositor, palette lag, scene table), `layers.js` (textures, sprite blit, digits, palette chain), `noise.js` (grain), `engine.js` (3D renderer),
   `scenes_3d.js` (TEEVEE, PALLO wire), `scenes_3d_b.js` (keyframer, S3/S4/S5), `scenes_3d_c.js` (PALLO solid, EXE005), `scenes_3d_d.js` (BOM, S8), `scenes_3d_e.js` (BOM again: S9 mode 4, S10 mode 8), `scenes_3d_f.js` (TPOLM1 wire: S11, S12), `scene_do.js` (S2 lattice), `player.js`; `data/tex` (slides/fonts as PNG), `data/mesh`, `data/3ds`, `data/xmrows.json` (order,row -> seconds), `about.html`.
 * `WRITEUP-asm.md` (asm snippets: edge-delta fill, line drawer, clipper, acos shade, truncating cast, scene gate, TGA loader), `WRITEUP-effects.md` (scenes S0..S12).
@@ -62,22 +98,22 @@ and for some scenes also the raw index buffer before the palette (`re/tools/cap_
 
 The scene opening frames 120, 423, 549, 820, 1080, 1364, 1669, 2048, 2260, 2468, 2671, 2772 are black in the demo and in the port (for the trail scenes the buffer still advances on that frame).
 Exact counts recorded in `re/NOTES.md`: S0..S5 1200/1200, S5 end 164/164, S6 305/305, S7 31/31 then 348/348, S8 102/102 then 110/110, S9 208/208, S10 32/32 then 203/203, S11 101/101, S12 233/233;
-after the last change every range was re-run: 3005/3005 and the headless player test (seeks included) passes. These runs were not repeated for this README.
+re-run on 2026-12-26 after the change of picture rate, with the per-picture pulse of S6: 3005/3005.
 
 **What is not exact / not tested (honest list)**
 * `sin`/`cos`/`sqrt`/`atan` are the JS double functions, not the x87 instructions, and the renderer keeps x87 intermediates in JS doubles, rounding to float32 (`Math.fround`) where the original stores. No difference was ever seen on the 3005 checked frames, but a 1-ulp difference elsewhere (other clock values, i.e. a different run of the original) cannot be excluded.
-* The camera, the paths and every clock-derived constant are verified **only on the golden run** (virtual clock 7 ticks per frame, music position from `xm_times.json`). A real run of the original has a free clock and would show other intermediate positions; the port is a function of the 10 fps grid only.
+* The camera, the paths and every clock-derived constant are verified **only on the golden run** (virtual clock 7 ticks per frame, music position from `xm_times.json`). The windows at 1 tick per picture ("Picture rate") add positions between them. A real run draws at irregular ticks.
 * Frames 3005..3071: no picture in the original (the demo shuts down after S12); the player holds frame 3004 (fade arg 62 = 3/64 of the white ramp, near black, not exact black).
 * Not ported: three functions that the main call list never reaches (0x20acc LANDCRUI mode 4, 0x20c8c BOM mode 8, 0x20e7c; leftover test scenes, hence LANDCRUI.3DS and TPOLM2.3DS are unused) and the pre-demo slide 0x20de8 (slide [0x10f17c] shown for 0x259 frames before the music starts; no music position, so not in the web timeline).
 * Audio: the music is `TE-2RX.XM` played by libopenmpt, not the original MIDAS mixer. It was only checked as "the original's music-position context runs" (the gate order/row feed), never compared sample by sample.
-* Seek cost: a frame of a trail scene depends on the previous one. A seek replays from the scene start, and the first averaging starts from the previous scene's last buffer (recursively: S10..S12 chain back to S9). In node (this machine, cold, one frame including start-up): about 1.0 s for the end of S6, about 1.7 s for the last frame of S12 (the longest chain, S9..S12, 745 frames). Not measured in a browser.
-* PALLO (S6, frames 1364..1668, e.g. 2:40): the vertex-pulse phase g is PER FRAME (+0.18 per render call, 2 per frame) while the camera is clock-driven. The original has a free loop (no vsync, no frame cap, only the 70 Hz MIDAS clock), so the pulse runs at a machine-dependent speed; the 10 fps golden grid makes it 3.6 g/s, a real run (assumed `ORIG_FPS = 35` in `scenes_3d.js`, unmeasured) about 3.5x faster. The port now computes g from the clock: g = anchor + 0.36 x frames, frames = (clk - 9548)/70 x ORIG_FPS. Frame 1364 still matches the golden; later S6 frames (1365..1668) deliberately do NOT (pulse phase off by up to ~150 rad of sin argument at 1600, so the sphere shape differs; the camera, palette and trail are unchanged). Trail decay (0.5 per frame) is still replayed per 10 fps frame.
-* Pacing: the port draws the 10 fps grid of the capture; the original runs a free loop (the clock is a 70 Hz timer and the picture is a function of it), so it is smoother on a real machine.
+* Seek cost: a picture of a trail scene depends on the ones before. A seek replays the echoes (one per 7 ticks) from the scene start or from the last copy kept (every 32 echoes), and the first averaging starts from the previous scene's last buffer (S10..S12 chain back to S9). Times in "Picture rate".
+* PALLO (S6): the pulse phase grows per picture in the original, so its speed depends on the PC. The player computes it from the clock at an assumed 35 pictures/s (`ORIG_FPS` in `scenes_3d.js`, unmeasured), so the sphere's shape at a given time is not the one of the recordings (the camera, palette and layers are). With the original's rule the node tools match the recordings (305/305).
+* Pacing: a free loop has no fixed rate; one picture per clock tick is the fastest that still changes the motion ("Picture rate").
 * `web/js/scenes.js` still contains a `teevee` scene (old approximate TV-only version, shadowed by the 2D compositor).
 
 **Data taken from the emulator instead of derived**
 * `SEED_PRE0 = 0x6e229d77` in `noise.js`: the `rand()` state before frame 0's grain call (state after both noise generators plus 4546 calls of other start-up code). The generators and the per-frame use of `rand()` are ported; only this start state is a measured constant.
-* Anchors fitted on emulator probes: the TV clock origin `T0 = 847`, the PALLO vertex-pulse phase `g = 2521.349365234375` at frame 1364 (clock 9548), the S2 entry clock `7*423`.
+* Anchors fitted on emulator probes: the PALLO vertex-pulse phase `g = 2521.349365234375` at frame 1364 (clock 9548).  The entry clocks of the scenes are no longer fitted: they follow from the exit gates and the picture rate (`Run` in `scenes_2d.js`).
 * The "0 differing bytes" statements of the 3D layers rest on probes of the original at 0x2936c (edge buffer) for S3/S4/S5, plus whole-frame comparisons everywhere.
 
 **Facts that were wrong at first (kept because they are the traps)**

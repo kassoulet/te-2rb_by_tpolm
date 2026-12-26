@@ -7,6 +7,9 @@
   <title>te-2rb (TPOLM, The Gathering 1998) - how the effects
 work</title>
   <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
     code{white-space: pre-wrap;}
     span.smallcaps{font-variant: small-caps;}
     div.columns{display: flex; gap: min(4vw, 1.5em);}
@@ -97,6 +100,9 @@ triangles)</a></li>
 <li><a href="#s8-bom" id="toc-s8-bom">S8: BOM</a></li>
 <li><a href="#why-seeking-works" id="toc-why-seeking-works">Why seeking
 works</a></li>
+<li><a href="#picture-rate-what-goes-by-time-and-what-goes-by-picture"
+id="toc-picture-rate-what-goes-by-time-and-what-goes-by-picture">Picture
+rate: what goes by time and what goes by picture</a></li>
 <li><a href="#s9s12-the-trail-scenes-of-the-ending"
 id="toc-s9s12-the-trail-scenes-of-the-ending">S9..S12: the trail scenes
 of the ending</a></li>
@@ -147,15 +153,18 @@ can be added on top and the palette folds them back into grey.</p>
 callback 0x1d010, registered at 70.000 Hz (0x11170 milli-Hz). Scenes
 wait on the music with the gate 0x1e044 (<code>order*64+row</code>
 compared as one integer).</li>
-<li>The capture steps the clock by K = 7 ticks per presented frame, so
-<strong>frame k = clock 7k = music time k/10 s</strong>.
+<li>The reference recordings step the clock by 7 ticks per picture, so
+<strong>frame k = clock 7k = music time k/10 s</strong>; frame numbers
+in this text count on that grid. The player draws one picture per clock
+tick (70 per second), see "Picture rate" below.
 <code>web/data/xmrows.json</code> maps (order,row) -&gt; seconds (0.16 s
 per row, 10.24 s per order, 30 orders = 307.2 s).</li>
-<li>Scene table (<code>scenes_2d.js START</code>): first loop iteration
-of S0..S12 = frames 0, 120, 423, 549, 820, 1080, 1364, 1669, 2048, 2260,
-2468, 2671, 2772 (the first iteration of each scene except S0 is
-displayed black). A scene starts at the first frame whose music position
-reaches the exit gate of the previous scene.</li>
+<li>Scene table (<code>Run.start</code> in <code>scenes_2d.js</code>,
+derived from the exit gates): first loop iteration of S0..S12 = frames
+0, 120, 423, 549, 820, 1080, 1364, 1669, 2048, 2260, 2468, 2671, 2772
+(the first iteration of each scene except S0 is displayed black). A
+scene starts at the first frame whose music position reaches the exit
+gate of the previous scene.</li>
 </ul>
 <table>
 <thead>
@@ -288,9 +297,10 @@ palette is stored <code>&amp; 63</code>
 <li><strong>arg -7, flash</strong> (0x1ecc8, S2, and once in S10 at
 order 25 row 0x13): scale s = 2 on the rows 0, 4, 8, 0xb, 0x13, 0x16,
 0x26, 0x28, 0x3b (the music rows that restart it), else s =
-float32(sqrt(s)) per frame; palette = trunc(base x s) clamped to 63, so
-it decays 2 -&gt; 1.41 -&gt; 1.19 ... -&gt; 1. In S10 the call happens
-once and 0x13 is in the row list with the flag at 0, so s = 2.</li>
+float32(sqrt(s)) per picture (the player: per 7 ticks); palette =
+trunc(base x s) clamped to 63, so it decays 2 -&gt; 1.41 -&gt; 1.19 ...
+-&gt; 1. In S10 the call happens once and 0x13 is in the row list with
+the flag at 0, so s = 2.</li>
 <li><strong>arg -6, flicker</strong> (0x1ebec, S7): s = 0.6 + 0.6
 cos^3(x), x = ((clk - clk0) x 3.1415 + 402.112) / 128, every store
 float32; trunc(base x s) clamped to 63. At the scene entry x = pi, cos^3
@@ -321,9 +331,9 @@ top (slide), so the black parts of the slide show the grain.</li>
 <li><code>rand()</code> is called once per frame in frames 0..548 and
 <strong>never in S3..S7</strong>; S8 continues the sequence: frame k
 &gt;= 2048 uses call number 549 + (k - 2048). To be a random-access
-function of k the port jumps the LCG ahead (<code>jump()</code>,
-square-and-multiply on the affine map) from the measured start
-state.</li>
+function of k the port (which draws more pictures, so counts more calls)
+jumps the LCG ahead (<code>jump()</code>, square-and-multiply on the
+affine map) from the measured start state.</li>
 </ul>
 <h2 id="s1-the-tv-and-the-random-digits">S1: the TV and the random
 digits</h2>
@@ -479,10 +489,11 @@ buffer: <strong>mode 4</strong> (att 32, focal 0.8, the roll seen by
 roll raw x BANK^2, almost zero). Both with the same procedural camera:
 f_i = float32(clk x {0.0031, 0.0021, 0.0011}), target = (sin f1, cos f0,
 sin f2) x 50, eye = sin(f_i) x 200, bank = sin(4 f2) x 400. The pulse
-phase g advances by 0.18 per render call (2 per frame), float32
-accumulated, so it is replayed from the anchor 2521.349365234375 at
-frame 1364. Bug found on the way: the wire buffer is only 640 x 479
-long; adding 640 x 480 indices produced NaN -&gt; 0 on the last row.</p>
+phase g advances by 0.18 per render call (2 per picture), float32
+accumulated, from 2521.349365234375 at frame 1364 (the player computes
+it from the clock, see below). Bug found on the way: the wire buffer is
+only 640 x 479 long; adding 640 x 480 indices produced NaN -&gt; 0 on
+the last row.</p>
 <h2
 id="s7-exe005-credits-over-a-sphere-with-a-bump-material-and-9-mob-triangles">S7:
 EXE005 (credits over a sphere with a bump material and 9 'MOB'
@@ -507,32 +518,55 @@ the oracle <code>golden_d</code> continues). S8 ends at gate (22,4);
 frame 2260 is S9's black opening frame.</p>
 <h2 id="why-seeking-works">Why seeking works</h2>
 <p>The scene index, the fade argument and the animation are functions of
-(music order/row, 70 Hz clock), and the clock is a function of the
-frame: <strong>a frame is a pure function of its index k</strong> (music
-time k/10 s). So seek = set the module position (libopenmpt
-<code>setPos</code>) and render frame <code>round(t x 10)</code>. Where
-the original keeps state, the port recomputes it:</p>
+(music order/row, 70 Hz clock), and the player draws one picture per
+clock tick: <strong>a picture is a pure function of its number n =
+floor(70 t)</strong>. So seek = set the module position (libopenmpt
+<code>setPos</code>) and render picture n. Where the original keeps
+state, the port recomputes it:</p>
 <ul>
 <li>grain: jump-ahead of the LCG (no replay);</li>
-<li>palette flash (S2): replayed from S2's first iteration
-(<code>flashScale</code>, a few hundred float32 steps);</li>
-<li>PALLO pulse phase g: float32 accumulation replayed from the anchor
+<li>palette flash (S2): computed from the time since the last flash row
+(<code>flashScale</code>);</li>
+<li>PALLO pulse phase g: a function of the clock
 (<code>palloG</code>);</li>
 <li>camera tracks: pure functions of the clock (sampled dense
 tables).</li>
 <li><strong>Caveat, the trail scenes S4, S6, S9, S10, S11, S12</strong>:
-a frame depends on the previous frame's buffer. The port keeps the last
-rendered frame per scene and continues forward when the next frame is
-the following one, otherwise (seek, or a backward move) it
-<strong>replays the trail from the scene start</strong>, and the first
-averaging starts from the previous scene's last buffer
-(<code>accOf(START[s]-1)</code>, recursive). S4 and S6 replay at most
-~300 frames; S10, S11 and S12 chain back through S9 (S9 starts from S8's
-single frame), so the last frame of S12 replays S9..S12 = 745 frames.
-Measured in node on this machine, cold (one frame including start-up of
-about 0.15 s): about 1.0 s for the end of S6 and about 1.7 s for the end
-of S12 (worst case). Not measured in a browser.</li>
+a picture depends on the earlier ones. The port keeps the current echo
+buffer per scene and goes forward from it; after a jump it
+<strong>replays the echoes</strong> (one per 7 ticks) from the scene
+start or from a copy kept every 32 echoes, and the first averaging
+starts from the previous scene's last buffer (recursive: S10, S11 and
+S12 chain back to S9). Seek times are in the README, "Picture
+rate".</li>
 </ul>
+<h2 id="picture-rate-what-goes-by-time-and-what-goes-by-picture">Picture
+rate: what goes by time and what goes by picture</h2>
+<p>The scene loops have no frame limit: draw, copy to the screen, set
+the palette, poll the music, test the exit gate. Cameras, slides, fades
+and the palette pulse read the 70 Hz clock or the music row, so they
+look the same at any rate, only smoother. Four things advance once per
+<strong>picture</strong> instead, so their speed depended on the PC:</p>
+<ul>
+<li><strong>the grain</strong>: a new random window per picture. The
+player does the same, at 70 pictures/s.</li>
+<li><strong>the trails</strong>:
+<code>buf = (buf + slide) &gt;&gt; 1</code> per picture. At 70
+pictures/s an echo would be gone almost at once.
+<code>heldTrail()</code> keeps one echo per 7 ticks, blends the
+background linearly from one echo state to the next, and draws the 3D
+object on top at its own tick. Every 7th picture is then exactly what
+the original's rule gives at 10 pictures/s.</li>
+<li><strong>the flash of S2</strong>: a square root per picture; the
+player takes one per 7 ticks (as a power of two of a power of two, so
+also between the steps).</li>
+<li><strong>the pulse of S6</strong>: two steps of 0.18 per picture; the
+player assumes 35 pictures/s.</li>
+</ul>
+<p>One more per-picture detail: the TV of S1 is drawn with the camera
+angles computed in the <strong>previous</strong> picture (0x1f1b0 runs
+after the camera was placed), so its clock is the one of the picture
+before.</p>
 <h2 id="s9s12-the-trail-scenes-of-the-ending">S9..S12: the trail scenes
 of the ending</h2>
 <p>All four use the S4/S6 trail rule
@@ -827,11 +861,12 @@ flicker), not stored in any file.</li>
 <li>Not exact or not tested:
 <code>sin</code>/<code>cos</code>/<code>sqrt</code>/<code>atan</code>
 are JS doubles, not the x87 (1-ulp risk is theoretical: none seen on
-3005 frames); camera and paths are verified only on the golden run
-(virtual 7-ticks-per-frame clock); frames 3005..3071 have no picture in
-the original (the player holds the last, near black frame); dead
-functions 0x20acc/0x20c8c/0x20e7c and the pre-demo slide 0x20de8 are not
-ported; the audio is libopenmpt, only checked to the extent that the
+3005 frames); camera and paths are verified on the golden run (7 ticks
+per picture) and on short windows at 1 tick per picture (README,
+"Picture rate"); frames 3005..3071 have no picture in the original (the
+player holds the last, near black frame); dead functions
+0x20acc/0x20c8c/0x20e7c and the pre-demo slide 0x20de8 are not ported;
+the audio is libopenmpt, only checked to the extent that the
 music-position feed of the golden run works, not sample by sample.</li>
 <li>Later: a WebGL rework (additive blending, resolution independent) is
 on the list; the faithful 640x480 JS port stays the reference.</li>
@@ -839,18 +874,13 @@ on the list; the faithful 640x480 JS port stays the reference.</li>
 <h2 id="pallo-pulse-speed-real-time-correction">PALLO pulse speed
 (real-time correction)</h2>
 <ul>
-<li>PALLO (S6, frames 1364..1668, e.g. 2:40): the vertex-pulse phase g
-is PER FRAME (+0.18 per render call, 2 per frame) while the camera is
-clock-driven. The original has a free loop (no vsync, no frame cap, only
-the 70 Hz MIDAS clock), so the pulse runs at a machine-dependent speed;
-the 10 fps golden grid makes it 3.6 g/s, a real run (assumed
-<code>ORIG_FPS = 35</code> in <code>scenes_3d.js</code>, unmeasured)
-about 3.5x faster. The port now computes g from the clock: g = anchor +
-0.36 x frames, frames = (clk - 9548)/70 x ORIG_FPS. Frame 1364 still
-matches the golden; later S6 frames (1365..1668) deliberately do NOT
-(pulse phase off by up to ~150 rad of sin argument at 1600, so the
-sphere shape differs; the camera, palette and trail are unchanged).
-Trail decay (0.5 per frame) is still replayed per 10 fps frame.</li>
+<li>PALLO (S6, e.g. 2:40): the vertex-pulse phase grows per picture in
+the original, so its speed depends on the PC (0.36 per picture; 3.6 per
+second at the recordings' 10 pictures/s). The player assumes
+<code>ORIG_FPS = 35</code> pictures/s (<code>scenes_3d.js</code>,
+unmeasured): g = anchor + 0.36 x (clk - 9548)/70 x 35, so the sphere's
+shape differs from the recordings after frame 1364; with the original's
+rule the port equals them (305/305).</li>
 </ul>
 </body>
 </html>

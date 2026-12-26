@@ -321,8 +321,8 @@ The clock is equally minimal. The MIDAS timer callback (registered at 0x1d1cb: `
 
 and `[0x10efa0]` is zeroed once at start (0x1d1b3). Fades and the camera-track sampling (0x422e8 interpolates dense per-frame tracks at a fractional frame) are functions of this tick and
 of the music row. **Interplay with MIKIT/MIDAS** (INFOFILE: "uses mikit over midas"): the *only* place the demo touches the player is the poll at 0x280c0 (`[0x10f780]` non-zero ->
-`[ [0x10f888]+0x830 ] -> call [vtbl+0x18]`) *(guess: that vtable call refreshes `[0x121d00]` / `[0x121d04]`, which the getters 0x2816c / 0x28174 return)*. There is no sync to retrace in
-the loops I looked at, unlike `inside` (section 14 of its write-up). Consequence for the port: a scene is a pure function of `(music position, tick)`, so seek = set the module position and re-render.
+`[ [0x10f888]+0x830 ] -> call [vtbl+0x18]`) *(guess: that vtable call refreshes `[0x121d00]` / `[0x121d04]`, which the getters 0x2816c / 0x28174 return)*. No scene loop
+waits for the retrace, unlike `inside` (section 14 of its write-up); the MIDAS timer itself is asked to follow the display (README, "Picture rate"). Consequence for the port: a scene is a pure function of `(music position, tick)`, so seek = set the module position and re-render.
 
 ## 7. The TGA/RLE loader: mostly plain, but two details explain the buffers (0x1e4fc, 0x1e3ec, 0x1e42c)
 

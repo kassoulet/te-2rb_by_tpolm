@@ -4,5 +4,5 @@
 import {mk} from './scenes_3d_b.js';
 const F = Math.fround;
 const sc = await mk('TPOLM1', 128);
-const draw = (acc, clk) => { const L = sc.layer(F(clk * 0.15), {light: 'eye', mode: 2, pitch: 640}); for (let i = 0; i < L.length; i++) acc[i] = (acc[i] + L[i]) & 255; };
+const draw = (acc, clk) => sc.draw(acc, F(clk * 0.15), {light: 'eye', mode: 2});
 export const s11 = draw, s12 = draw;   // the two scenes differ only in slide and palette

@@ -7,6 +7,9 @@
   <title>te-2rb (TPOLM, The Gathering 1998) - asm snippets worth
 reading</title>
   <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
     code{white-space: pre-wrap;}
     span.smallcaps{font-variant: small-caps;}
     div.columns{display: flex; gap: min(4vw, 1.5em);}
@@ -597,8 +600,9 @@ is the poll at 0x280c0 (<code>[0x10f780]</code> non-zero -&gt;
 <code>[ [0x10f888]+0x830 ] -&gt; call [vtbl+0x18]</code>) <em>(guess:
 that vtable call refreshes <code>[0x121d00]</code> /
 <code>[0x121d04]</code>, which the getters 0x2816c / 0x28174
-return)</em>. There is no sync to retrace in the loops I looked at,
-unlike <code>inside</code> (section 14 of its write-up). Consequence for
+return)</em>. No scene loop waits for the retrace, unlike
+<code>inside</code> (section 14 of its write-up); the MIDAS timer itself
+is asked to follow the display (README, "Picture rate"). Consequence for
 the port: a scene is a pure function of
 <code>(music position, tick)</code>, so seek = set the module position
 and re-render.</p>
