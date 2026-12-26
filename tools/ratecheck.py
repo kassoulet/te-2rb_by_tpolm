@@ -6,9 +6,9 @@ import numpy as np
 here = os.path.dirname(os.path.abspath(__file__)); bad = total = 0
 for f in sys.argv[1:]:
     z = np.load(f); tk = z['tk'][:, 0]; n = len(tk); step = int(tk[1] - tk[0]); start = int(tk[0]) // 7
-    # PALLO's pulse phase counts every render call since the program start: take the value of the recording at the scene's first picture (3 = two calls after the anchor)
+    # PALLO's pulse phase counts every render call since the program start: take the recording's value after the last picture of S5
     i6 = next((i for i, (o, r) in enumerate(z['tk'][:, 1:3]) if o * 64 + r >= 13 * 64 + 20), None) if start < 1668 and tk[-1] >= 9543 else None
-    g0 = [repr(z['fl'][i6 - 1][0])] if i6 else []
+    g0 = [repr(float(z['fl'][i6 - 1][0]))] if i6 else []
     raw = subprocess.run(['node', here + '/dumprun.mjs', str(start), str(step), str(start), str(start + n - 1)] + g0, capture_output=True, check=True).stdout
     a = np.frombuffer(raw, np.uint8).reshape(n, 4 + 307200 + 256)
     fb = (a[:, 4:4 + 307200] != z['fb'].reshape(n, -1)).sum(1); pal = (a[:, -256:] != z['pal'][:, :, 0]).sum(1)

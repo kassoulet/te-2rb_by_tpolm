@@ -200,3 +200,5 @@ DAC saturation (SATURATE_DAC in layers.js, default true): the original byte-stor
 - Player: `held: true` for trails, flash, pulse (README "Picture rate"). `trail()` = original rule, `heldTrail()` = echoes per 7 ticks.
 - Speed: the 3D layers are now added straight into the screen buffer (no extra layer copy) and the edge buffer is reused: S10 8.4 -> 4.5 ms per picture in node; before that S10 gave 53.5 pictures/s in Firefox at 258 s.
 - `re/tools/cap_step.py` = recorder (7 ticks per picture up to a tick, then 1), 2-4 s per picture; `tools/ratecheck.py` compares.
+- Recordings at 1 tick per picture (checkpoints `golden_ff`, 7 ticks up to the window): 14 windows in 13 scenes, all pictures equal, buffer and DAC (list in the README). S6 needs PALLO's phase at the scene's entry (0x122644 counts every 3D render since the start, so it depends on the pictures drawn before); `ratecheck.py` takes it from the recording.
+- After the last code change: 3005/3005 at 7 ticks per picture again (`WRAP=1`).
