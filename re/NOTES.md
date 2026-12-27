@@ -207,3 +207,5 @@ DAC saturation (SATURATE_DAC in layers.js, default true): the original byte-stor
 - Before: module sent with set_position_seconds (lands on the next row), the player only corrected more than 250 ms. Old/new, music minus picture in ms: start +100.2 / -2.8, 9 jumps -0.9 to +203.5 / -4.1 to +0.7, after a pause +4.3 / -0.3, after 20 s +26.5 / -3.0 (`node tools/musictest.mjs`).
 - Now `web/js/playclock.js`: the audio clock smoothed (Firefox moves it in 10.7/21.3 ms steps; the first readings are averaged, a new context's clock is waited for), module placed by `setPosAt {pos, at}`, placed again if it is ever more than 30 ms off.
 - The jump times of the check are ones where the comparison is sound: after a jump, notes begun before it are missing, and at 170.6 and 285.3 s an exact jump made in node was taken for 13 and 49 ms off. An older copy of `web/` needs `cur` and `seek` in `window.demoDbg` for the check.
+
+x87 control word (audit of 2026-12-27): right. The program sets 0x127f (53 bits, to nearest) at 0x251d5, state.bin holds that word and golden.py restores it; all 1025 x87 instructions met in a run cut off after two minutes of computing executed with it.
