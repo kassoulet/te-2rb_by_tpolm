@@ -1,5 +1,16 @@
 # TE-2RB (TPOLM, The Gathering 1998 party version) - JavaScript port + reverse engineering
 
+<!-- screenshots -->
+<p align="center">
+<a href="https://kassoulet.github.io/te-2rb_by_tpolm/"><img src="figures/screenshots/1.webp" width="24%" alt="Screenshot 1"></a>
+<a href="https://kassoulet.github.io/te-2rb_by_tpolm/"><img src="figures/screenshots/2.webp" width="24%" alt="Screenshot 2"></a>
+<a href="https://kassoulet.github.io/te-2rb_by_tpolm/"><img src="figures/screenshots/3.webp" width="24%" alt="Screenshot 3"></a>
+<a href="https://kassoulet.github.io/te-2rb_by_tpolm/"><img src="figures/screenshots/4.webp" width="24%" alt="Screenshot 4"></a>
+</p>
+
+Pictures of the web port. [Play it in the browser](https://kassoulet.github.io/te-2rb_by_tpolm/).
+<!-- /screenshots -->
+
 **STATUS: visual part complete, drawn at the original's clock rate.** The player draws one picture per tick of the demo's 70 Hz clock (a 60 Hz screen shows 60 of the 70), the only rate since 2026-12-26; before, it drew the 10 pictures/s of the reference recordings. See "Picture rate".
 At 10 pictures/s the port equals the original in the emulator on all 3005 pictures (scenes S0..S12, music 0:00 .. 5:00, 0 differing pixels), and at 1 tick per picture on every recorded window (450/450 pictures, every scene). In the player, three effects that the original advances once per picture are held at their old speed (trails, S2's flash, S6's pulse).
 Frames 3005..3071 (the music tail up to 307.2 s) have no picture in the original; the player keeps showing the last frame (fade arg 62, near black).
