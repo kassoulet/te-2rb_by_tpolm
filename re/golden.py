@@ -4,7 +4,7 @@
 Method (see NOTES.md 'Golden capture'):
  - screen = the 4 MB arena block returned by DPMI 0800 (ARENA 0x20000000); the presenters copy to ES:EDI where ES is a selector based on it
    (EDI is an OFFSET, not 0x3f00000-ish). A real present = `rep movs` whose EDI ends at 0x4b000 (=640*480, full frame). Other rep movs are struct copies.
- - clock [0x10efa0] (70 Hz) += K per present (deterministic, independent of instruction count); if no present for STALL blocks
+ - clock [0x10efa0] += K per present, 70 ticks a second (assumed until 2026-12-27; the original gives 59.94, see timer_run.py and tools/cap_step.py) (deterministic, independent of instruction count); if no present for STALL blocks
    (busy wait / fade) it falls back to +1 per BPT=20000 blocks so it can never hang.
  - music row/order fed from xm_times.json at virtual time ticks/70 through the 0x280c0 hook.
  - frame = 640x480x8 dump + palette tracked from ports 0x3c8/0x3c9 (6-bit DAC *4), tagged with tick, order, row.

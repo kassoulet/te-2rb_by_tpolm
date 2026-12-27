@@ -209,3 +209,13 @@ DAC saturation (SATURATE_DAC in layers.js, default true): the original byte-stor
 - The jump times of the check are ones where the comparison is sound: after a jump, notes begun before it are missing, and at 170.6 and 285.3 s an exact jump made in node was taken for 13 and 49 ms off. An older copy of `web/` needs `cur` and `seek` in `window.demoDbg` for the check.
 
 x87 control word (audit of 2026-12-27): right. The program sets 0x127f (53 bits, to nearest) at 0x251d5, state.bin holds that word and golden.py restores it; all 1025 x87 instructions met in a run cut off after two minutes of computing executed with it.
+
+## 59.94 ticks a second (2026-12-27)
+- `timer_run.py` (as in b-hyper) runs MIDAS' own code from mem0.bin against a correct timer chip: measured 70096 / 59949 mHz, callbacks 70.086 / 59.940 per second on 70.086 / 59.940 Hz screens, with the arguments of 0x1d1c7 (70000, 1, 0x1d010). The requested 70 has no effect while the display sync is on (`[0x1060c4]` = 0). Mode 640x480x8 through VBE 4F02h (0x1da33), no write to 0x3c2 or the CRTC: 59.94 Hz on a standard VGA, not read from a real card.
+- `TICK_HZ` = 25175000/(800*525) in `scenes_2d.js`. `Run({step, ticks, hz, held, palloG0})`: `hz: 70, step: 7, held: false` is the long recordings, `ticks` a list for the short ones. Scene starts at 1 tick: 0, 720, 2532, 3290, 4911, 6474, 8172, 10003, 12276, 13542, 14789, 16007, 16611; 18011 pictures.
+- Held by choice, re-derived: trails and flash per 6 ticks (0.1 s, as before: 7 at 70), S6's pulse one step every 2nd tick (30/s, was 35/s; both are guesses).
+- New recordings: `cap_step.py OUTDIR PRE T1:N ...` from state.bin at 59.94, 60 ticks per picture up to a window (S6 needs every picture for its pulse phase, the recorder saves it). 18 windows: 601/601 pictures equal, buffer and DAC (`ratecheck.py`). The 15 old windows at 70: 450/450. The long recordings: 3005/3005 (`WRAP=1`).
+- `seektest.mjs` first gave 1007/1313 on the 6-tick grid: the test drew S6 without the pulse phase (306 grid points). With it 1313/1313.
+- `web/js/steady.js` (same file as in b-hyper): where 59.94 ticks meet 60 refreshes a tick may come up to 5 ms early instead of being repeated and skipped in turn. Firefox: 2099 different pictures of 2099 due in 35 s.
+- `fftest.mjs` gave 55.6 pictures/s at 177 s: ticks 10767..10776 (and 10511..10520) are the same picture ten times, in the node pictures too. The test now uses 174 s.
+- Not checked: a real card's refresh, a PC, DOSBox, Windows (plain 70 Hz timer there), Chrome, listening.

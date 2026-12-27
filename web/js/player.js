@@ -42,7 +42,7 @@ try{cbox.checked=localStorage.te2rbCrt==='1';}catch(e){}
 cbox.onchange=()=>{try{localStorage.te2rbCrt=cbox.checked?'1':'0';}catch(e){}present();if(cbox.checked&&!document.fullscreenElement&&Math.floor(Math.min(stage.clientHeight,stage.clientWidth*3/4)*(devicePixelRatio||1)/SRC+1e-6)<2)stage.requestFullscreen?.().catch(()=>{});};
 window.addEventListener('resize',present);
 document.addEventListener('fullscreenchange',()=>setTimeout(present,50));
-function draw(t){const s=sceneAt(t);Promise.resolve(s&&s.render(ctx,t-s.start)).then(present);}   // render may be async: present once the canvas holds the frame (else the display is a frame late, and a paused seek shows the previous picture)
+function draw(t,playing=false){const s=sceneAt(t);Promise.resolve(s&&s.render(ctx,t-s.start,playing)).then(present);}   // render may be async: present once the canvas holds the frame (else the display is a frame late, and a paused seek shows the previous picture)
 async function initAudio(){
   const {ChiptuneJsPlayer}=await import('../vendor/chiptune3.js');
   ac=new AudioContext();cp=new ChiptuneJsPlayer({context:ac,repeatCount:0,interpolationFilter:8});
@@ -71,7 +71,8 @@ const sk=$('seek');let drag=false;sk.oninput=()=>{drag=true;seek(sk.value/10);};
 addEventListener('keydown',e=>{const k=e.key,big=e.shiftKey?10:5;
   if(k===' '){e.preventDefault();toggle();}else if(k==='ArrowLeft')seek(cur()-big);else if(k==='ArrowRight')seek(cur()+big);
   else if(k==='Home')seek(0);else if(k==='End')seek(dur-1);else if(k==='f'||k==='F')$('fs').click();else if(k==='c'||k==='C'){cbox.checked=!cbox.checked;cbox.onchange();}});
-function loop(){const t=cur();if(!drag)sk.value=Math.round(t*10);$('tm').textContent=fmt(t)+' / '+fmt(dur);if(playing)draw(t);requestAnimationFrame(loop);}
+function loop(ms){const t=Math.min(dur,clock.atRefresh(ms??performance.now()));   // the time of the refresh, steadier than the moment this runs
+  if(!drag)sk.value=Math.round(t*10);$('tm').textContent=fmt(t)+' / '+fmt(dur);if(playing)draw(t,true);requestAnimationFrame(loop);}
 sk.max=Math.round(dur*10);
 // preload every texture (data/tex/*.png, 2.4 MB: fetched + decoded lazily by the scenes otherwise, i.e. mid-playback) before playback can start; the 3D models are loaded by the scene modules' top-level awaits
 let ready=false,nl=0;const TEX=['500yr','5tpolm','_6998','6998','_8996','8996','alku','apup1','apup2','apup3','apup4','apup5','apup6','apup7','attenz','copyrigh','cred1','cred2','cred3','cred4','cred5','cred6','cred7','cred8','creds','donot','fonts/0','fonts/1','fonts/2','fonts/3','fonts/4','fonts/5','fonts/6','fonts/7','fonts/8','fonts/9','fonts/a','fonts/b','fonts/c','fonts/close','fonts/d','fonts/e','fonts/equal','fonts/f','fonts/font','fonts/g','fonts/h','fonts/homo1','fonts/i','fonts/j','fonts/k','fonts/l','fonts/m','fonts/n','fonts/o','fonts/open','fonts/p','fonts/plus','fonts/point','fonts/q','fonts/quote','fonts/r','fonts/s','fonts/shout','fonts/slash','fonts/t','fonts/u','fonts/v','fonts/w','fonts/what','fonts/x','fonts/y','fonts/z','kikka1','love','middle','nowh2','nowhere','odwar','secret'];

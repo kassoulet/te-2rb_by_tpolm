@@ -2,7 +2,7 @@
 // 1. while playing, at one time per scene (or more): different pictures per second against screen refreshes per second, ms per refresh; 2. paused seeks: the canvas must equal the
 // node picture byte for byte (the seek times jump back and forth), with the time each took; 3. pause holds the picture and the time. Exit 1 if anything fails.
 import {spawn} from 'child_process'; import fs from 'fs'; import os from 'os'; import path from 'path'; import http from 'http'; import {fileURLToPath} from 'url';
-import {frame, NATIVE} from '../web/js/scenes_2d.js';
+import {frame, NATIVE, TICK_HZ} from '../web/js/scenes_2d.js';
 const PORT = +(process.env.PORT || 9401), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../web');
 let url = process.argv[2], server;
 if (!url) {
@@ -32,19 +32,28 @@ try {
   const setT = (t) => `(()=>{const s=document.getElementById('seek');s.value=${Math.round(t * 10)};s.oninput();s.onchange();})()`, time = () => run("document.getElementById('tm').textContent");
   await run("document.getElementById('pp').click()"); await sleep(3000);
   console.log('load average', os.loadavg().map((x) => x.toFixed(1)).join(' '));
-  for (const t of [3, 20, 48, 60, 90, 120, 145, 170, 177, 210, 230, 250, 258, 270, 285]) {
+  // (not 177 s: ticks 10767..10776 are the same picture ten times, in the node pictures too)
+  for (const t of [3, 20, 48, 60, 90, 120, 145, 170, 174, 210, 230, 250, 258, 270, 285]) {
     await run(setT(t)); await sleep(1500);
     const r = await run(`(async()=>{let p,n=0,f=0,w=0,b;const a=performance.now();b=a;while(performance.now()-a<2500){await new Promise(requestAnimationFrame);const c=performance.now();w=Math.max(w,c-b);b=c;f++;if(window.last!==p)n++;p=window.last}const s=(performance.now()-a)/1000;return{refresh:+(f/s).toFixed(1),pictures:+(n/s).toFixed(1),worst:Math.round(w)}})()`);
-    check(r.pictures > 0.93 * Math.min(r.refresh, 70) && r.refresh > 55, `playing at ${t} s: ${r.pictures} different pictures/s, ${r.refresh} refreshes/s, longest gap ${r.worst} ms`);
+    check(r.pictures > 0.93 * Math.min(r.refresh, TICK_HZ) && r.refresh > 55, `playing at ${t} s: ${r.pictures} different pictures/s, ${r.refresh} refreshes/s, longest gap ${r.worst} ms`);
   }
+  // 59.94 ticks on a 60 Hz screen: one refresh in 1001 has to repeat a picture. More repeats, or ticks left out, mean that the clock is unsteady where the two rates meet
+  await run(setT(62)); await sleep(1500);
+  { const {n, seconds, pictures} = await run(`(async()=>{let n=0,p,k=0;const a=performance.now();while(performance.now()-a<35000){await new Promise(requestAnimationFrame);n++;if(window.last!==p){k++;p=window.last}}return{n,seconds:(performance.now()-a)/1000,pictures:k}})()`), due = seconds * TICK_HZ;
+    check(pictures > due - 10, `35 s without a jump (from 1:03): ${n} refreshes, ${pictures} different pictures of ${due.toFixed(0)}`); }
   await run("document.getElementById('pp').click()"); await sleep(400);
   const p0 = await run('window.puts'), t0 = await time(); await sleep(1200); check(p0 === await run('window.puts') && t0 === await time(), `pause holds the picture and the time (${t0})`);
   for (const t of [2, 20, 42.2, 45, 57.5, 100, 85.3, 110, 160, 140.7, 175, 210.4, 240, 226.5, 258.3, 268, 300.2, 280, 305, 0.5, 150]) {
     const ms = await run(`(async()=>{const n=window.puts,a=performance.now();${setT(t)};while(window.puts===n&&performance.now()-a<15000)await new Promise(r=>setTimeout(r,4));return Math.round(performance.now()-a)})()`);
     await sleep(100);
-    const h = await run("hash(document.getElementById('c').getContext('2d').getImageData(0,0,640,480).data,4)"), n = NATIVE.at(Math.round(t * 10) / 10 * 70);
+    const h = await run("hash(document.getElementById('c').getContext('2d').getImageData(0,0,640,480).data,4)"), n = NATIVE.at(Math.round(t * 10) / 10);
     check(h === hash(await frame(NATIVE, n), 1), `paused seek to ${t} s (picture ${n}) = node picture, ${ms} ms`);
   }
+  await run(setT(305.5)); await run("document.getElementById('pp').click()"); const label = () => run("document.getElementById('pp').textContent");
+  let stopped = false; for (let i = 0; i < 80 && !stopped; i++) { await sleep(100); stopped = await label() === 'Play'; }
+  check(stopped && await time() === '5:07 / 5:07', `stops at the end (${await time()})`);
+  await run("document.getElementById('pp').click()"); await sleep(2500); const again = await time(); check(await label() === 'Pause' && /^0:0[1-3] /.test(again), `Play at the end starts again (${again})`);
   check(!logs.length, `console errors: ${logs.length} ${logs.slice(0, 3).join(' | ').slice(0, 300)}`);
 } catch (e) { console.log('FAILED', e.message); bad++; }
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); await stop(bad ? 1 : 0);

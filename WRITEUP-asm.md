@@ -311,7 +311,7 @@ The demo scenes wait on the music position, not on wall-clock time. The gate (ca
 `(order, row)` is a lexicographic compare done as **one integer compare** by packing `order*64 + row` on both sides (XM patterns of this demo have 64 rows, *(guess: a pattern with >64 rows would
 alias)*). Two shifts, two adds, one `cmp`; no branch per field. The port's equivalent is `songPos >= order*64+row` against `xm_times.json`.
 
-The clock is equally minimal. The MIDAS timer callback (registered at 0x1d1cb: `push 0x11170 / push 1 / push 0x1d010 ... call 0x256f0`; 0x11170 = 70000 = 70.000 Hz in milli-Hz):
+The clock is equally minimal. The MIDAS timer callback (registered at 0x1d1cb: `push 0x11170 / push 1 / push 0x1d010 ... call 0x256f0`; 0x11170 = 70000 = 70.000 Hz in milli-Hz; the 1 is "sync to display", which makes it one tick per screen refresh, 59.94 a second in 640x480, whatever the requested rate):
 
 ```
 1d010  mov eax,[0x10efa0]

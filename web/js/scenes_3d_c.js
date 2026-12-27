@@ -1,6 +1,6 @@
 // scenes_3d_c.js - 3D layers of the scenes after S5: S6 = PALLO (scene fn 0x1fb74, frames 1364..1668) and S7 = EXE005 (0x1feb4, frames 1669..).
 // Both draw into the screen buffer additively (mod 256) after the 2D part (scenes_2d.js builds the rest); hooks.s6 / hooks.s7 = (acc, clk).
-import {palloModel, BANK, palloG, palloWire} from './scenes_3d.js';
+import {palloModel, BANK, palloWire} from './scenes_3d.js';
 import {render} from './engine.js';
 const F = Math.fround, W = 640;
 
@@ -12,7 +12,7 @@ function palloSolid(screen, clk, g) {
   const bank = F(F(Math.sin(F(f[2] * 4)) * 400) * BANK);
   render(palloModel, {screen, pulse: true, g: F(g), bw: 639, bh: 479, W, H: 480, mode: 4, att: 32, fx: F(0.8), fy: F(0.8), eye, target, bank, light: target});
 }
-export function pallo(acc, clk, g = palloG(clk)) {   // g = pulse phase of the first of the two render calls
+export function pallo(acc, clk, g) {   // g = pulse phase of the first of the two render calls
   palloSolid(acc, clk, g); palloWire(acc, clk, F(F(g) + F(0.18)));
 }
 

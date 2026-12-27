@@ -587,7 +587,9 @@ equivalent is <code>songPos &gt;= order*64+row</code> against
 <p>The clock is equally minimal. The MIDAS timer callback (registered at
 0x1d1cb:
 <code>push 0x11170 / push 1 / push 0x1d010 ... call 0x256f0</code>;
-0x11170 = 70000 = 70.000 Hz in milli-Hz):</p>
+0x11170 = 70000 = 70.000 Hz in milli-Hz; the 1 is "sync to display",
+which makes it one tick per screen refresh, 59.94 a second in 640x480,
+whatever the requested rate):</p>
 <pre><code>1d010  mov eax,[0x10efa0]
 1d01f  inc dword [0x10efa0]            ; the whole demo clock
 1d025  ret</code></pre>

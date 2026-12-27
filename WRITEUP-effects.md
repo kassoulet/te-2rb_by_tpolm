@@ -9,8 +9,8 @@ Every picture is one **byte buffer of 640x480**; every layer (grain, slide, spri
 All the motion that looks like "fades", "flashes" and "pulsing" is the palette, not the pixels. Images are 8 bit greys shifted right by 2 at load (0..63), so the 3D layers (intensity wraps mod 256) can be added on top and the palette folds them back into grey.
 
 ## Timeline and clock
-* Clock: word `[0x10efa0]`, incremented by the MIDAS timer callback 0x1d010, registered at 70.000 Hz (0x11170 milli-Hz). Scenes wait on the music with the gate 0x1e044 (`order*64+row` compared as one integer).
-* The reference recordings step the clock by 7 ticks per picture, so **frame k = clock 7k = music time k/10 s**; frame numbers in this text count on that grid. The player draws one picture per clock tick (70 per second), see "Picture rate" below. `web/data/xmrows.json` maps (order,row) -> seconds (0.16 s per row, 10.24 s per order, 30 orders = 307.2 s).
+* Clock: word `[0x10efa0]`, incremented by the MIDAS timer callback 0x1d010, registered with "sync to display": one tick per screen refresh, 59.94 a second in 640x480 (the requested 70.000 Hz, 0x11170 milli-Hz, has no effect; `re/timer_run.py`). Scenes wait on the music with the gate 0x1e044 (`order*64+row` compared as one integer).
+* The long reference recordings step the clock by 7 ticks per picture and were made with 70 ticks a second, as assumed until 2026-12-27, so there **frame k = clock 7k = music time k/10 s**; frame numbers and clock values in this text count on that grid. The player draws one picture per clock tick (59.94 per second), see "Picture rate" below. `web/data/xmrows.json` maps (order,row) -> seconds (0.16 s per row, 10.24 s per order, 30 orders = 307.2 s).
 * Scene table (`Run.start` in `scenes_2d.js`, derived from the exit gates): first loop iteration of S0..S12 = frames 0, 120, 423, 549, 820, 1080, 1364, 1669, 2048, 2260, 2468, 2671, 2772 (the first iteration of each scene except S0 is displayed black). A scene starts at the first frame whose music position reaches the exit gate of the previous scene.
 
 | scene | frames | scene fn | content |
@@ -39,7 +39,7 @@ Base palette: entry e = min(e, 63) on three equal channels; the screen grey is 4
   Other fades: S4 `1+(row-3)*2` at order 10; S5 `1+row*3.2` at order 13; S6 `1+row*3.3684210526315788` at order 16; S7 `1+(row-0x2c)*3.0476190476190474` at order 19 from row 0x2c.
 * **arg > 64**: the unmodified base palette (full white ramp).
 * **arg < 0 (S10)**: the same fade formula `(65 - arg)/64` is then > 1, there is no clamp and the result goes through a byte store; the VGA DAC keeps 6 bits, so the palette is stored `& 63` (`layers.js Palette.dac`). See S10.
-* **arg -7, flash** (0x1ecc8, S2, and once in S10 at order 25 row 0x13): scale s = 2 on the rows 0, 4, 8, 0xb, 0x13, 0x16, 0x26, 0x28, 0x3b (the music rows that restart it), else s = float32(sqrt(s)) per picture (the player: per 7 ticks); palette = trunc(base x s) clamped to 63, so it decays 2 -> 1.41 -> 1.19 ... -> 1. In S10 the call happens once and 0x13 is in the row list with the flag at 0, so s = 2.
+* **arg -7, flash** (0x1ecc8, S2, and once in S10 at order 25 row 0x13): scale s = 2 on the rows 0, 4, 8, 0xb, 0x13, 0x16, 0x26, 0x28, 0x3b (the music rows that restart it), else s = float32(sqrt(s)) per picture (the player: per 6 ticks); palette = trunc(base x s) clamped to 63, so it decays 2 -> 1.41 -> 1.19 ... -> 1. In S10 the call happens once and 0x13 is in the row list with the flag at 0, so s = 2.
 * **arg -6, flicker** (0x1ebec, S7): s = 0.6 + 0.6 cos^3(x), x = ((clk - clk0) x 3.1415 + 402.112) / 128, every store float32; trunc(base x s) clamped to 63. At the scene entry x = pi, cos^3 = -1, s ~ 0: that is why the first S7 frame is black.
 
 ## The grain (S0, S1, S2, S8; `noise.js`)
@@ -98,21 +98,21 @@ The buffer is **overwritten** each iteration with a slide: index `((clk - clk0) 
 Order 20 row 0 .. order 22 row 4 (frames 2048..2259). Grain from buffer A, sprite 6998, BOM.3DS (6 meshes of 72 vertices, cameras Camera01/Camera02, the demo picks Camera02), mode 4, att 64, focal 0.4, `arg = clk x 0.15`, added mod 256. Palette: pulse until order 21 row 0x30, then the fade `1 + (row - 0x30) x 3.2`, then at order 22 rows 0..4 `1 + (row + 16) x 3.0476190476190474` (read from code 0x20226..0x2029d; verified on frames 2150..2259, where the oracle `golden_d` continues). S8 ends at gate (22,4); frame 2260 is S9's black opening frame.
 
 ## Why seeking works
-The scene index, the fade argument and the animation are functions of (music order/row, 70 Hz clock), and the player draws one picture per clock tick: **a picture is a pure function of its number n = floor(70 t)**. So seek = set the module position (libopenmpt `setPos`) and render picture n. Where the original keeps state, the port recomputes it:
+The scene index, the fade argument and the animation are functions of (music order/row, clock), and the player draws one picture per clock tick: **a picture is a pure function of its number n = floor(59.94 t)**. So seek = set the module position (libopenmpt `setPos`) and render picture n. Where the original keeps state, the port recomputes it:
 * grain: jump-ahead of the LCG (no replay);
 * palette flash (S2): computed from the time since the last flash row (`flashScale`);
-* PALLO pulse phase g: a function of the clock (`palloG`);
+* PALLO pulse phase g: a function of the clock (`heldPhase`);
 * camera tracks: pure functions of the clock (sampled dense tables).
-* **Caveat, the trail scenes S4, S6, S9, S10, S11, S12**: a picture depends on the earlier ones. The port keeps the current echo buffer per scene and goes forward from it; after a jump it **replays the echoes** (one per 7 ticks) from the scene start or from a copy kept every 32 echoes, and the first averaging starts from the previous scene's last buffer (recursive: S10, S11 and S12 chain back to S9). Seek times are in the README, "Picture rate".
+* **Caveat, the trail scenes S4, S6, S9, S10, S11, S12**: a picture depends on the earlier ones. The port keeps the current echo buffer per scene and goes forward from it; after a jump it **replays the echoes** (one per 6 ticks) from the scene start or from a copy kept every 32 echoes, and the first averaging starts from the previous scene's last buffer (recursive: S10, S11 and S12 chain back to S9). Seek times are in the README, "Picture rate".
 
 ## Picture rate: what goes by time and what goes by picture
 
-The scene loops have no frame limit: draw, copy to the screen, set the palette, poll the music, test the exit gate. Cameras, slides, fades and the palette pulse read the 70 Hz clock or the music row, so they look the same at any rate, only smoother. Four things advance once per **picture** instead, so their speed depended on the PC:
+The scene loops have no frame limit: draw, copy to the screen, set the palette, poll the music, test the exit gate. Cameras, slides, fades and the palette pulse read the clock or the music row, so they look the same at any rate, only smoother. Four things advance once per **picture** instead, so their speed depended on the PC:
 
-* **the grain**: a new random window per picture. The player does the same, at 70 pictures/s.
-* **the trails**: `buf = (buf + slide) >> 1` per picture. At 70 pictures/s an echo would be gone almost at once. `heldTrail()` keeps one echo per 7 ticks, blends the background linearly from one echo state to the next, and draws the 3D object on top at its own tick. Every 7th picture is then exactly what the original's rule gives at 10 pictures/s.
-* **the flash of S2**: a square root per picture; the player takes one per 7 ticks (as a power of two of a power of two, so also between the steps).
-* **the pulse of S6**: two steps of 0.18 per picture; the player assumes 35 pictures/s.
+* **the grain**: a new random window per picture. The player does the same, at 59.94 pictures/s.
+* **the trails**: `buf = (buf + slide) >> 1` per picture. At one picture per tick an echo would be gone almost at once. `heldTrail()` keeps one echo per 6 ticks (0.1 s), blends the background linearly from one echo state to the next, and draws the 3D object on top at its own tick. Every 6th picture is then exactly what the original's rule gives at 6 ticks per picture.
+* **the flash of S2**: a square root per picture; the player takes one per 6 ticks (as a power of two of a power of two, so also between the steps).
+* **the pulse of S6**: two steps of 0.18 per picture; the player makes them every second tick.
 
 One more per-picture detail: the TV of S1 is drawn with the camera angles computed in the **previous** picture (0x1f1b0 runs after the camera was placed), so its clock is the one of the picture before.
 
@@ -187,4 +187,4 @@ Wireframe of every mesh object in each file (cameras and lights are not drawn): 
 * Later: a WebGL rework (additive blending, resolution independent) is on the list; the faithful 640x480 JS port stays the reference.
 
 ## PALLO pulse speed (real-time correction)
-* PALLO (S6, e.g. 2:40): the vertex-pulse phase grows per picture in the original, so its speed depends on the PC (0.36 per picture; 3.6 per second at the recordings' 10 pictures/s). The player assumes `ORIG_FPS = 35` pictures/s (`scenes_3d.js`, unmeasured): g = anchor + 0.36 x (clk - 9548)/70 x 35, so the sphere's shape differs from the recordings after frame 1364; with the original's rule the port equals them (305/305).
+* PALLO (S6, e.g. 2:40): the vertex-pulse phase grows per picture in the original, so its speed depends on the PC (0.36 per picture; 3.6 per second at the recordings' 10 pictures/s). The player assumes a picture every second tick (`heldPhase` in `scenes_2d.js`, a guess): g = anchor + 0.36 x (clk - clock at the scene's start)/2, so the sphere's shape differs from the recordings after frame 1364; with the original's rule the port equals them (305/305).

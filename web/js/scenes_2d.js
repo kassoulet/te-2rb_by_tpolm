@@ -1,10 +1,12 @@
 // scenes_2d.js - the 2D compositor of te-2rb: every picture of the demo as a function of (run, picture number n) (3D layers: hooks).
-// The original draws in a free loop (no retrace wait, no frame cap); positions come from a 70 Hz clock and the music row, some state goes per picture.
-// A Run says at which clock ticks pictures are drawn. The player uses NATIVE (one picture per clock tick, 70/s, see "held" below); the node tools use
-// Run({step: 7, held: false}) = the 10 pictures/s of the reference recordings, bit-exact against re/golden*, and short recordings at 1 tick per picture (tools/ratecheck.py).
+// The original draws in a free loop (no retrace wait, no frame cap); positions come from a clock and the music row, some state goes per picture.
+// The clock is a MIDAS timer in step with the screen (0x1d1c7): one tick per refresh of the 640x480 mode, 59.94 a second (re/timer_run.py).
+// A Run says at which clock ticks pictures are drawn. The player uses NATIVE (one picture per clock tick, see "held" below); the node tools use
+// Run({hz: 70, step: 7, held: false}) = the reference recordings of re/golden*, made with 70 ticks a second, and the schedules of the recordings at 59.94 (tools/ratecheck.py).
 // The 3D layers are plugged through `hooks.sN = (acc, clk, ...) => {add the 3D layer into acc, mod 256}`; all are set below.
 import {W, H, WH, tex, sprite, addSlide, copySlide, digits, loadDigits, Palette, greyOf, initDac} from './layers.js';
 import {grainForCall} from './noise.js';
+import {steadyTick} from './steady.js';
 import {layer as tvLayer} from './scenes_3d.js';
 import {drawDo} from './scene_do.js';
 import {s3 as s3Layer, s4 as s4Layer, s5 as s5Layer} from './scenes_3d_b.js';
@@ -18,27 +20,28 @@ const rows = JSON.parse(isNode ? (await import('fs')).readFileSync(new URL('../d
 export const hooks = {s2: drawDo, s3: s3Layer, s4: s4Layer, s5: s5Layer, s6: palloLayer, s7: exeLayer, s8: bomLayer, s9: s9Layer, s10: s10Layer, s11: s11Layer, s12: s12Layer};   // 3D layers of the later scenes (external); null = missing, the 2D part still renders
 // Exit gates of S0..S12: a scene loop ends at the first picture whose music position is >= [order, row] (0x1e044); the next scene starts with that picture
 const GATE = [[1, 0xb], [4, 8], [5, 0x17], [8, 0], [10, 0x23], [13, 0x14], [16, 0x13], [20, 0], [22, 4], [24, 6], [26, 5], [27, 4], [29, 0x16]];
-const OLD = 7;                                                  // ticks per picture of the reference recordings; the held effects keep moving on this grid
-export function pos(tick) {                                     // [order,row] of the music at a clock tick
-  const t = tick / 70; let lo = 0, hi = rows.length - 1;
+export const TICK_HZ = 25175000 / (800 * 525);                  // clock ticks per second: 640x480 is 800 x 525 dots at 25.175 MHz
+const HELD = 6;                                                 // ticks per step of the held trails and flash: 0.1 s
+function posAt(t) {                                             // [order,row] of the music at a time in seconds
+   let lo = 0, hi = rows.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (rows[m][2] <= t) lo = m; else hi = m - 1; }
   return [rows[lo][0], rows[lo][1]];
 }
-// step = clock ticks per picture; from = that many pictures are first drawn at 7 ticks each (recordings that start from a 7-tick checkpoint).
-// held = true: the effects that the original advances once per picture (trails, S2 flash, S6 pulse) keep the speed they have at 10 pictures/s (35 for the pulse).
+// step = clock ticks per picture; ticks = instead of that the clock of every picture, a list (recordings with a changing step); hz = clock ticks per second.
+// held = true: the effects that the original advances once per picture have a fixed speed: trails and S2's flash one step per 0.1 s, S6's pulse one per 2 ticks.
 // held = false: once per picture, as the original's code does.
 export class Run {
-  constructor({step = 1, from = 0, held = true, palloG0 = 2521.349365234375} = {}) {
-    Object.assign(this, {step, from, held, palloG0}); this.trails = {}; this.last = {};
+  constructor({step = 1, ticks = null, hz = TICK_HZ, held = true, palloG0 = 2521.349365234375} = {}) {
+    Object.assign(this, {step, ticks, hz, held, palloG0}); this.trails = {}; this.last = {};
     this.start = [0]; let n = 0;                                // first picture of each scene (displayed black, except picture 0)
     for (const [o, r] of GATE) { while (!this.reached(n, o, r)) n++; this.start.push(n); }
     this.count = this.start.pop();                              // pictures of the whole demo
     n = this.start[10]; while (!this.reached(n, 25, 5)) n++;
     this.clkA8 = this.tick(n);                                  // S10 (0x20674): clk_first = clock of the first picture with order*64+row > 1604
   }
-  tick(n) { return n <= this.from ? OLD * n : OLD * this.from + (n - this.from) * this.step; }
-  at(tick) { const n = tick <= OLD * this.from ? tick / OLD : this.from + (tick - OLD * this.from) / this.step; return Math.max(0, Math.min(this.count - 1, Math.floor(n + 1e-6))); }   // picture on screen at a clock tick
-  pos(n) { return n === 0 ? [0, 1] : pos(this.tick(n)); }       // the very first picture already sees row 1
+  tick(n) { return this.ticks ? n < this.ticks.length ? this.ticks[n] : Infinity : n * this.step; }
+  at(t) { return Math.max(0, Math.min(this.count - 1, Math.floor(t * this.hz / this.step + 1e-6))); }   // picture on screen at a time in seconds (not for `ticks`)
+  pos(n) { return n === 0 ? [0, 1] : posAt(this.tick(n) / this.hz); }       // the very first picture already sees row 1
   reached(n, o, r) { const p = this.pos(n); return p[0] * 64 + p[1] >= o * 64 + r; }
   scene(n) { let s = 0; while (s + 1 < this.start.length && n >= this.start[s + 1]) s++; return s; }
   clk0(s) { return this.tick(this.start[s]); }                  // clock at the entry of scene s
@@ -73,12 +76,12 @@ export function argOf(s, o, r) {
 const FLASH = [0, 4, 8, 0xb, 0x13, 0x16, 0x26, 0x28, 0x3b];    // 0x1ecc8: rows that restart the flash at x2
 const f32 = Math.fround;
 // scale used by the flash call of S2's picture n. Original: 2 on the rows above, else its square root, once per picture.
-// Held: the same curve on the clock, one square root per 7 ticks (2^(1/2^m), m = ticks since the last flash row / 7), so a flash still takes about 0.6 s to die.
+// Held: the same curve on the clock, one square root per HELD ticks (2^(1/2^m), m = ticks since the last flash row / HELD), so a flash takes about 0.6 s to die.
 function flashScale(run, n) {
   const n0 = run.start[2], hit = (j) => FLASH.includes(run.pos(j)[1]);
   let j = n; while (j >= n0 && !hit(j)) j--;
   if (j < n0) return 1;
-  if (run.held) return f32(2 ** (2 ** ((run.tick(j) - run.tick(n)) / OLD)));
+  if (run.held) return f32(2 ** (2 ** ((run.tick(j) - run.tick(n)) / HELD)));
   let s = 2; for (; j < n; j++) s = f32(Math.sqrt(s)); return s;
 }
 // DAC in force when picture n is shown: the palette set by the 0x1e63c call at the end of picture n-1 (clock already advanced to tick(n)).
@@ -108,11 +111,11 @@ async function trail(run, s, n, slide, draw) {
   run.trails[s] = t;
   return t.acc.slice();
 }
-// Held: at 70 pictures/s that trail would fade 7 times faster. The echoes stay on the 7-tick grid counted from the scene start: echo j = the picture at tick t0 + 7j,
-// halved once per 7 ticks. Between two grid points the background goes linearly from one state to the next (the newest echo comes in, the older ones fade)
-// and the 3D layer is drawn on top at the picture's own tick. On the grid points the picture is the one of the original's rule at 7 ticks per picture.
+// Held: at one picture per tick that trail would be gone in a few 1/60 s. The echoes are on a grid of HELD ticks counted from the scene start: echo j = the picture at tick t0 + HELD * j,
+// halved once per HELD ticks. Between two grid points the background goes linearly from one state to the next (the newest echo comes in, the older ones fade)
+// and the 3D layer is drawn on top at the picture's own tick. On the grid points the picture is the one of the original's rule at HELD ticks per picture.
 async function heldTrail(run, s, n, d, draw) {
-  const t0 = run.clk0(s), tick = run.tick(n), j = Math.floor((tick - t0) / OLD), f = (tick - t0) % OLD;
+  const t0 = run.clk0(s), tick = run.tick(n), j = Math.floor((tick - t0) / HELD), f = (tick - t0) % HELD;
   let t = run.trails[s];                                        // {j, back: background at grid point j, full: back + 3D layer}; background at j + 1 = (full + slide) >> 1
   if (!t) t = run.trails[s] = {j: -1, back: new Uint8Array(WH), full: await accOf(run, run.start[s] - 1), saved: []};
   if (!t.saved.length) t.saved.push(t.full.slice());            // copies of `full` before the grid points 0, 32, 64...: a backward seek, or one past a copy, restarts there
@@ -120,11 +123,11 @@ async function heldTrail(run, s, n, d, draw) {
   if (t.j > j || t.j < 32 * c - 1) { t.j = 32 * c - 1; t.full.set(t.saved[c]); }
   while (t.j < j) {
     t.j++; if (t.j === 32 * t.saved.length) t.saved.push(t.full.slice());
-    halve(t.full, d); t.back.set(t.full); draw(t.full, t0 + OLD * t.j);
+    halve(t.full, d); t.back.set(t.full); draw(t.full, t0 + HELD * t.j);
   }
   if (!f) return t.full.slice();
-  const out = new Uint8Array(WH), {back, full} = t, g = OLD - f;
-  for (let i = 0; i < WH; i++) out[i] = (back[i] * g + ((full[i] + d[i]) >> 1) * f) * 9363 >> 16;   // = floor(x / 7) for every x <= 7 * 255
+  const out = new Uint8Array(WH), {back, full} = t, g = HELD - f;
+  for (let i = 0; i < WH; i++) out[i] = (back[i] * g + ((full[i] + d[i]) >> 1) * f) * 10923 >> 16;   // = floor(x / 6) for every x <= 6 * 255
   draw(out, tick);
   return out;
 }
@@ -139,7 +142,7 @@ export async function accOf(run, n) {                            // the 640x480 
   else if (s === 3) { copySlide(acc, await tex('500yr')); const o = await tex('8996'); sprite(acc, o, 0, H - o.h); hooks.s3(acc, clk); }
   else if (s === 4) return trail(run, 4, n, 'kikka1', (c, t) => hooks.s4(c, t, clk0));
   else if (s === 5) { copySlide(acc, await tex('odwar')); const o = await tex('6998'); sprite(acc, o, W - o.w, 0); hooks.s5(acc, clk, clk0); }
-  else if (s === 6) return trail(run, 6, n, 'middle', (c, t) => hooks.s6(c, t, run.held ? undefined : pulsePhase(run, t)));
+  else if (s === 6) return trail(run, 6, n, 'middle', (c, t) => hooks.s6(c, t, run.held ? heldPhase(run, t) : pulsePhase(run, t)));
   else if (s === 7) { const i = (clk - clk0) >> 8; copySlide(acc, await tex(S7SLIDE[i % 11])); hooks.s7(acc, clk, i & 1 ? 4 : 2); }   // 0x1ff01: (clk-clk0)>>8 mod 11 picks the slide, parity the mode
   else if (s === 8) { grain(run.start[3], true); const o = await tex('6998'); sprite(acc, o, W - o.w, 0); hooks.s8(acc, clk); }   // 0x1dd08(0,0) grain A + 0x1de34 sprite + BOM
   else if (s === 9) return trail(run, 9, n, 'nowhere', hooks.s9);
@@ -153,17 +156,19 @@ function pulsePhase(run, tick) {
   let g = f32(run.palloG0); for (let j = run.start[6]; run.tick(j) < tick; j++) for (let c = 0; c < 2; c++) g = f32(g + f32(0.18));
   return g;
 }
+// Held: its speed depends on the PC, so a guess is needed: a picture every 2nd tick (30 a second). It starts with the value of the reference recordings.
+export const heldPhase = (run, tick) => f32(run.palloG0 + 2 * 0.18 * (tick - run.clk0(6)) / 2);
 export async function frame(run, n) {                           // -> Uint8Array(640*480) display grey
   const acc = await accOf(run, n), g = greyOf(dacAt(run, n)); for (let i = 0; i < WH; i++) acc[i] = g[acc[i]];
   return acc;
 }
 
 // player contract: scene = {start,end,render(ctx,t)}, t = music seconds. render is async (textures), so calls are queued (the trail scenes keep state) and only the latest is drawn.
-export const NATIVE = new Run();                                // one picture per clock tick; a 60 Hz screen shows 60 of the 70
-let q = Promise.resolve(), latest = 0, shown = -1, im = null, px = null;
-export const scenes = [{name: 'demo', start: 0, end: 307.3, render(ctx, t) {   // after the last picture (300.5 s) it is held
-  const my = ++latest, n = NATIVE.at(t * 70);
-  if (n === shown) return;                                      // screens faster than 70 Hz: the canvas already holds this picture
+export const NATIVE = new Run();                                // one picture per clock tick
+let q = Promise.resolve(), latest = 0, shown = -1, asked = -1, im = null, px = null;
+export const scenes = [{name: 'demo', start: 0, end: 307.3, render(ctx, t, playing = false) {   // after the last picture (300.5 s) it is held
+  const my = ++latest, n = playing ? NATIVE.at(steadyTick(t * TICK_HZ, asked) / TICK_HZ) : NATIVE.at(t); asked = n;
+  if (n === shown) return;                                      // the canvas already holds this picture
   return q = q.then(() => my === latest ? accOf(NATIVE, n) : null).then((acc) => {   // superseded requests are dropped before rendering (else a slow scene backs the queue up forever)
     if (!acc || my !== latest) return;
     if (!im) { im = ctx.createImageData(W, H); px = new Uint32Array(im.data.buffer); }
