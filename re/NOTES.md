@@ -202,3 +202,8 @@ DAC saturation (SATURATE_DAC in layers.js, default true): the original byte-stor
 - `re/tools/cap_step.py` = recorder (7 ticks per picture up to a tick, then 1), 2-4 s per picture; `tools/ratecheck.py` compares.
 - Recordings at 1 tick per picture (checkpoints `golden_ff`, 7 ticks up to the window): 15 windows in 13 scenes, all pictures equal, buffer and DAC (list in the README). S6 needs PALLO's phase at the scene's entry (0x122644 counts every 3D render since the start, so it depends on the pictures drawn before); `ratecheck.py` takes it from the recording.
 - After the last code change: 3005/3005 at 7 ticks per picture again (`WRAP=1`).
+
+## Music where the picture is (2026-12-27)
+- Before: module sent with set_position_seconds (lands on the next row), the player only corrected more than 250 ms. Old/new, music minus picture in ms: start +100.2 / -2.8, 9 jumps -0.9 to +203.5 / -4.1 to +0.7, after a pause +4.3 / -0.3, after 20 s +26.5 / -3.0 (`node tools/musictest.mjs`).
+- Now `web/js/playclock.js`: the audio clock smoothed (Firefox moves it in 10.7/21.3 ms steps; the first readings are averaged, a new context's clock is waited for), module placed by `setPosAt {pos, at}`, placed again if it is ever more than 30 ms off.
+- The jump times of the check are ones where the comparison is sound: after a jump, notes begun before it are missing, and at 170.6 and 285.3 s an exact jump made in node was taken for 13 and 49 ms off. An older copy of `web/` needs `cur` and `seek` in `window.demoDbg` for the check.
